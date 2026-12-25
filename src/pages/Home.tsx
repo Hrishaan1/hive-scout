@@ -3,34 +3,19 @@ import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { Link, navigate } from '../lib/router';
 import { entryFor, matchTitle, parseTeam, shortDate } from '../lib/format';
-import { readScoutName, writeScoutName } from '../lib/settings';
+import { entryEventKey, eventKey, eventNameOf, listEvents, matchEventKey } from '../lib/events';
+import { getScoutId, readScoutName, writeScoutName } from '../lib/settings';
 import { useStore } from '../lib/store';
 import type { MatchRow } from '../lib/db';
 import { toast } from '../lib/toast';
 
-const EVENT_KEY = 'firstpick_event_v1';
-
-function readStored(key: string): string {
-  try {
-    return localStorage.getItem(key) ?? '';
-  } catch {
-    return '';
-  }
-}
-function writeStored(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* ignore */
-  }
-}
-
 const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, 5);
 
 export default function HomePage() {
-  const { team, matches, entries, pending, events, saveMatch } = useStore();
+  const { squad, matches, entries, pending, events, saveMatch, currentEventKey, setCurrentEventKey } = useStore();
+  const scoutId = useMemo(() => getScoutId(), []);
   const [name, setName] = useState(() => readScoutName());
-  const [eventName, setEventName] = useState(() => readStored(EVENT_KEY));
+  const [eventName, setEventName] = useState('');
   const [matchNumber, setMatchNumber] = useState('');
   const [red1, setRed1] = useState('');
   const [red2, setRed2] = useState('');
@@ -38,24 +23,25 @@ export default function HomePage() {
   const [blue2, setBlue2] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const [scheduleEventId, setScheduleEventId] = useState('');
   const [schedulePick, setSchedulePick] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
 
-  const scheduleEvent = useMemo(
-    () => events.find((e) => e.id === scheduleEventId) ?? events[0],
-    [events, scheduleEventId]
-  );
+  const eventList = useMemo(() => listEvents(events, matches), [events, matches]);
+  const activeEvent = eventList.find((e) => e.key === currentEventKey) ?? null;
+  const scheduleEvent = activeEvent?.synced ?? null;
 
+  // Pick a sensible current event once events exist, or when the stored one went away.
   useEffect(() => {
-    if (events.length === 0) {
-      setScheduleEventId('');
-      setSchedulePick('');
-    } else if (!events.some((e) => e.id === scheduleEventId)) {
-      setScheduleEventId(events[0].id);
-      setSchedulePick('');
-    }
-  }, [events, scheduleEventId]);
+    if (eventList.length === 0) return;
+    if (!eventList.some((e) => e.key === currentEventKey)) setCurrentEventKey(eventList[0].key);
+  }, [eventList, currentEventKey, setCurrentEventKey]);
+
+  // The form's event name follows the current event when it changes.
+  useEffect(() => {
+    setEventName(activeEvent ? activeEvent.name : '');
+    setSchedulePick('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeEvent?.key]);
 
   const applyScheduleMatch = (label: string) => {
     setSchedulePick(label);
@@ -92,36 +78,42 @@ export default function HomePage() {
     if (selected !== null && !numbers.includes(selected)) setSelected(null);
   }, [numbers, selected]);
 
-  const eventsNames = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of matches) if (m.event_name.trim()) set.add(m.event_name.trim());
-    if (scheduleEvent?.event_name) set.add(scheduleEvent.event_name);
-    return [...set].slice(0, 8);
-  }, [matches, scheduleEvent]);
+  const eventEntries = useMemo(
+    () => (activeEvent ? entries.filter((e) => entryEventKey(e) === activeEvent.key) : []),
+    [entries, activeEvent]
+  );
+  const eventMatches = useMemo(
+    () => (activeEvent ? matches.filter((m) => matchEventKey(m) === activeEvent.key) : []),
+    [matches, activeEvent]
+  );
+  const robotCount = useMemo(() => new Set(eventEntries.map((e) => e.team_number)).size, [eventEntries]);
 
-  const teamCount = useMemo(() => new Set(entries.map((e) => e.team_number)).size, [entries]);
+  // Matches created while the event name still matches the current synced event carry its code.
+  const cleanEvent = eventName.trim();
+  const codeForMatch =
+    activeEvent && activeEvent.code && cleanEvent.toLowerCase() === activeEvent.name.trim().toLowerCase() ? activeEvent.code : '';
+  const formEventKey = eventKey(codeForMatch, cleanEvent);
 
   const existingMatch = useMemo(() => {
-    const ev = eventName.trim().toLowerCase();
     const mn = matchNumber.trim().toLowerCase();
     if (!mn || !allFilled || hasDuplicates) return undefined;
     return matches.find(
       (m) =>
         m.match_number.trim().toLowerCase() === mn &&
-        m.event_name.trim().toLowerCase() === ev &&
+        matchEventKey(m) === formEventKey &&
         m.red_1 === numbers[0] &&
         m.red_2 === numbers[1] &&
         m.blue_1 === numbers[2] &&
         m.blue_2 === numbers[3]
     );
-  }, [matches, eventName, matchNumber, allFilled, hasDuplicates, numbers]);
+  }, [matches, formEventKey, matchNumber, allFilled, hasDuplicates, numbers]);
 
-  const existingEntry = existingMatch && selected ? entryFor(entries, existingMatch.id, selected) : undefined;
-  const recentMatches = matches.slice(0, 3);
+  const existingEntry = existingMatch && selected ? entryFor(entries, existingMatch.id, selected, scoutId) : undefined;
+  const recentMatches = eventMatches.slice(0, 3);
+  const eventNamesForList = useMemo(() => [...new Set(eventList.map((e) => e.name))].slice(0, 20), [eventList]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!team) return;
     if (!matchNumber.trim()) return setError('Add the match number (for example Q12 or 42).');
     if (!allFilled) return setError('Fill in all four team numbers.');
     if (hasDuplicates) return setError('Each of the four teams must be different. A team cannot be on both alliances.');
@@ -129,9 +121,7 @@ export default function HomePage() {
     setError('');
 
     const cleanName = name.trim().slice(0, 24);
-    const cleanEvent = eventName.trim().slice(0, 60);
     writeScoutName(cleanName);
-    writeStored(EVENT_KEY, cleanEvent);
 
     let matchId: string;
     if (existingMatch) {
@@ -139,8 +129,8 @@ export default function HomePage() {
     } else {
       const row: MatchRow = {
         id: crypto.randomUUID(),
-        team_id: team.id,
-        event_name: cleanEvent,
+        event_code: codeForMatch,
+        event_name: cleanEvent.slice(0, 60),
         match_number: matchNumber.trim().slice(0, 12),
         red_1: numbers[0] as number,
         red_2: numbers[1] as number,
@@ -153,25 +143,35 @@ export default function HomePage() {
       matchId = row.id;
       toast(navigator.onLine ? 'Match created' : 'Match saved on this phone — will sync when online', navigator.onLine ? 'ok' : 'warn');
     }
+    if (formEventKey !== currentEventKey) setCurrentEventKey(formEventKey);
     navigate(`/scout/${matchId}/${selected}`);
   };
 
-  if (!team) return null;
-
   return (
     <div className="page home">
-      <Link to="/team" className="team-strip" aria-label={`Your team ${team.name}, join code ${team.join_code}. Open team and join code.`}>
-        <div className="team-strip-left">
-          <span className="team-strip-kicker">SCOUT TEAM</span>
-          <strong>{team.name}</strong>
-          <span className="team-strip-sub">FTC #{team.ftc_number}</span>
-        </div>
-        <div className="team-strip-code">
-          <span className="team-strip-kicker">CODE</span>
-          <strong>{team.join_code}</strong>
-        </div>
-        <Icon name="qr" size={20} />
-      </Link>
+      {squad ? (
+        <Link to="/team" className="team-strip" aria-label={`Your squad ${squad.name}, code ${squad.join_code}. Open squad and join code.`}>
+          <div className="team-strip-left">
+            <span className="team-strip-kicker">YOUR SQUAD</span>
+            <strong>{squad.name}</strong>
+            <span className="team-strip-sub">{squad.ftc_number ? `FTC #${squad.ftc_number}` : 'Squad label'}</span>
+          </div>
+          <div className="team-strip-code">
+            <span className="team-strip-kicker">CODE</span>
+            <strong>{squad.join_code}</strong>
+          </div>
+          <Icon name="qr" size={20} />
+        </Link>
+      ) : (
+        <Link to="/welcome" className="team-strip team-strip-solo" aria-label="Scouting solo. Join or create a squad.">
+          <div className="team-strip-left">
+            <span className="team-strip-kicker">SCOUTING SOLO</span>
+            <strong>Join or create a squad</strong>
+            <span className="team-strip-sub">Optional label · the event board is already open</span>
+          </div>
+          <Icon name="next" size={20} />
+        </Link>
+      )}
 
       <section className="hero">
         <span className="kicker kicker-amber">BIOBUZZ · 2026–27 · PRESENTED BY RTX</span>
@@ -181,17 +181,17 @@ export default function HomePage() {
           <span className="hl-red">FIRST</span> <span className="hl-blue">PICK.</span>
         </h1>
         <p className="hero-sub">
-          One-thumb scouting for every robot in the gym. POLLEN, NECTAR, HIVE TIPS and FLOWERS go straight to your team's board.
+          One-thumb scouting for every robot in the gym. POLLEN, NECTAR, HIVE TIPS and FLOWERS go straight to the shared event board, for every scout at the event.
         </p>
       </section>
 
-      <section className="stat-row" aria-label="Season at a glance">
+      <section className="stat-row" aria-label="Event at a glance">
         <div className="stat">
-          <span className="stat-num">{teamCount}</span>
+          <span className="stat-num">{robotCount}</span>
           <span className="stat-label">Robots scouted</span>
         </div>
         <div className="stat">
-          <span className="stat-num">{matches.length}</span>
+          <span className="stat-num">{eventMatches.length}</span>
           <span className="stat-label">Matches</span>
         </div>
         <div className={`stat ${pending > 0 ? 'stat-warn' : ''}`}>
@@ -200,44 +200,70 @@ export default function HomePage() {
         </div>
       </section>
 
-      {scheduleEvent && scheduleEvent.matches.length > 0 && (
-        <section className="panel schedule-panel" aria-label="Synced event schedule">
+      {eventList.length > 0 ? (
+        <section className="panel schedule-panel" aria-label="Current event">
           <div className="panel-head head-ink">
-            <span className="panel-tag">EVENT SCHEDULE</span>
-            <span className="panel-tag panel-tag-right">{scheduleEvent.event_code} · {scheduleEvent.season}</span>
+            <span className="panel-tag">{scheduleEvent ? 'EVENT SCHEDULE' : 'EVENT'}</span>
+            <span className="panel-tag panel-tag-right">
+              {activeEvent?.code ? `${activeEvent.code} · ${activeEvent.season ?? ''}` : 'MANUAL EVENT'}
+            </span>
           </div>
           <div className="panel-body">
-            <div className="schedule-event-name">{scheduleEvent.event_name}</div>
-            {events.length > 1 && (
-              <label className="field">
-                <span className="field-label">Event</span>
-                <select
-                  value={scheduleEvent.id}
-                  onChange={(e) => {
-                    setScheduleEventId(e.target.value);
-                    setSchedulePick('');
-                  }}
-                >
-                  {events.map((ev) => (
-                    <option key={ev.id} value={ev.id}>
-                      {ev.event_code} · {ev.event_name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <div className="schedule-event-name">{activeEvent ? eventNameOf(activeEvent) : 'Pick an event'}</div>
             <label className="field">
-              <span className="field-label">Pick a match to auto-fill</span>
-              <select value={schedulePick} onChange={(e) => applyScheduleMatch(e.target.value)}>
-                <option value="">Choose a match… ({scheduleEvent.matches.length} synced)</option>
-                {scheduleEvent.matches.map((m) => (
-                  <option key={`${m.label}-${m.scheduled_start}`} value={m.label}>
-                    {m.label} — {m.red_1} / {m.red_2} vs {m.blue_1} / {m.blue_2}
+              <span className="field-label">Event</span>
+              <select
+                value={activeEvent?.key ?? ''}
+                onChange={(e) => {
+                  setCurrentEventKey(e.target.value);
+                  setSchedulePick('');
+                }}
+              >
+                {eventList.map((ev) => (
+                  <option key={ev.key} value={ev.key}>
+                    {ev.name}
+                    {ev.code ? ` · ${ev.code}` : ''}
+                    {ev.season ? ` · ${ev.season}` : ''}
                   </option>
                 ))}
               </select>
             </label>
-            <p className="field-hint field-hint-left">Picking a match fills the form below. You can still edit any field by hand.</p>
+            {scheduleEvent && scheduleEvent.matches.length > 0 ? (
+              <>
+                <label className="field">
+                  <span className="field-label">Pick a match to auto-fill</span>
+                  <select value={schedulePick} onChange={(e) => applyScheduleMatch(e.target.value)}>
+                    <option value="">Choose a match… ({scheduleEvent.matches.length} synced)</option>
+                    {scheduleEvent.matches.map((m) => (
+                      <option key={`${m.label}-${m.scheduled_start}`} value={m.label}>
+                        {m.label} — {m.red_1} / {m.red_2} vs {m.blue_1} / {m.blue_2}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="field-hint field-hint-left">Picking a match fills the form below. You can still edit any field by hand.</p>
+              </>
+            ) : (
+              <>
+                <p className="msg msg-info">No synced schedule for this event. Type the match and the four teams below, or sync it from the FTC API.</p>
+                <Link to="/sync" className="btn btn-ghost btn-block">
+                  <Icon name="calendar" size={18} /> Sync event schedule
+                </Link>
+              </>
+            )}
+          </div>
+        </section>
+      ) : (
+        <section className="panel schedule-panel" aria-label="No event yet">
+          <div className="panel-head head-ink">
+            <span className="panel-tag">NO EVENT YET</span>
+            <span className="panel-tag panel-tag-right">START HERE</span>
+          </div>
+          <div className="panel-body">
+            <p className="msg msg-info">Sync an FTC event to get the official match schedule and team list, or add a match by hand below.</p>
+            <Link to="/sync" className="btn btn-ghost btn-block">
+              <Icon name="calendar" size={18} /> Sync an FTC event
+            </Link>
           </div>
         </section>
       )}
@@ -261,7 +287,7 @@ export default function HomePage() {
                 maxLength={60}
               />
               <datalist id="event-list">
-                {eventsNames.map((ev) => (
+                {eventNamesForList.map((ev) => (
                   <option key={ev} value={ev} />
                 ))}
               </datalist>
@@ -390,8 +416,8 @@ export default function HomePage() {
             {existingEntry ? 'EDIT THIS SCOUT' : 'START SCOUTING'}
             <Icon name="next" size={20} />
           </button>
-          {existingMatch && selected !== null && !existingEntry && <p className="field-hint">This match already exists. Your scout will be added to it.</p>}
-          {existingEntry && <p className="field-hint">Team {selected} already has a scout for this match. You can update it.</p>}
+          {existingMatch && selected !== null && !existingEntry && <p className="field-hint">This match already exists on the event board. Your scout is added next to the others.</p>}
+          {existingEntry && <p className="field-hint">You already have a scout for team {selected} in this match. You can update it.</p>}
         </div>
       </form>
 
@@ -405,7 +431,7 @@ export default function HomePage() {
           </div>
           <div className="match-list">
             {recentMatches.map((m) => {
-              const count = entries.filter((e) => e.match_id === m.id).length;
+              const count = new Set(entries.filter((e) => e.match_id === m.id).map((e) => e.team_number)).size;
               return (
                 <Link key={m.id} to={`/matches/${m.id}`} className="match-card">
                   <BlockTag tone="ink" size="md">
@@ -434,7 +460,7 @@ export default function HomePage() {
         </section>
       )}
 
-      {matches.length === 0 && (
+      {eventMatches.length === 0 && (
         <section className="panel how-panel">
           <div className="panel-head">
             <span className="panel-tag">HOW A SCOUT WORKS</span>
@@ -442,13 +468,13 @@ export default function HomePage() {
           <div className="panel-body">
             <ol className="num-steps">
               <li>
-                <span className="step-n">1</span> Sync your event or type the match and four teams, then claim your robot.
+                <span className="step-n">1</span> Sync the event or type the match and four teams, then claim your robot.
               </li>
               <li>
                 <span className="step-n">2</span> Tap <strong>+</strong> for each POLLEN, NECTAR, HIVE TIP and FLOWER you see across AUTO, TELEOP and FLOWERS.
               </li>
               <li>
-                <span className="step-n">3</span> Save. The match shows in Matches and the robot moves up Rankings for your team.
+                <span className="step-n">3</span> Save. Your scout joins the shared event board, next to every other scout at the event.
               </li>
             </ol>
             <p className="field-hint field-hint-left">No signal in the gym? Keep scouting. FirstPick saves your scout on this phone and sends it when the signal returns.</p>
@@ -460,7 +486,7 @@ export default function HomePage() {
         <span>
           FirstPick · Built for FTC team 28874 <strong>ThermoDynamics</strong> · BIOBUZZ presented by RTX
         </span>
-        <span className="foot-time">Live data from your team's shared board</span>
+        <span className="foot-time">Live data from the shared event board</span>
       </footer>
     </div>
   );

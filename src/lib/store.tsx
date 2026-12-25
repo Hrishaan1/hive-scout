@@ -1,0 +1,294 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { fetchAll, upsertEntry, upsertMatch, type EntryRow, type MatchRow } from './db';
+import { toast } from './toast';
+
+const CACHE_KEY = 'hive_scout_cache_v1';
+const OUTBOX_KEY = 'hive_scout_outbox_v1';
+
+interface PendingOp<T> {
+  payload: T;
+  queued_at: number;
+}
+interface Outbox {
+  matches: Record<string, PendingOp<MatchRow>>;
+  entries: Record<string, PendingOp<EntryRow>>;
+}
+interface ServerData {
+  matches: MatchRow[];
+  entries: EntryRow[];
+}
+
+export const entryKey = (matchId: string, team: number) => `${matchId}:${team}`;
+
+function emptyOutbox(): Outbox {
+  return { matches: {}, entries: {} };
+}
+
+function readOutbox(): Outbox {
+  try {
+    const raw = localStorage.getItem(OUTBOX_KEY);
+    if (!raw) return emptyOutbox();
+    const parsed = JSON.parse(raw) as Partial<Outbox>;
+    return { matches: parsed.matches ?? {}, entries: parsed.entries ?? {} };
+  } catch {
+    return emptyOutbox();
+  }
+}
+
+function writeOutbox(ob: Outbox) {
+  try {
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(ob));
+  } catch {
+    /* storage full or blocked: the in-memory state still holds the data */
+  }
+}
+
+function countOutbox(ob: Outbox): number {
+  return Object.keys(ob.matches).length + Object.keys(ob.entries).length;
+}
+
+function readCache(): ServerData {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return { matches: [], entries: [] };
+    const parsed = JSON.parse(raw) as Partial<ServerData>;
+    return { matches: parsed.matches ?? [], entries: parsed.entries ?? [] };
+  } catch {
+    return { matches: [], entries: [] };
+  }
+}
+
+function writeCache(data: ServerData) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+function merge(server: ServerData, ob: Outbox): ServerData {
+  const matchMap = new Map<string, MatchRow>();
+  for (const m of server.matches) matchMap.set(m.id, m);
+  for (const op of Object.values(ob.matches)) matchMap.set(op.payload.id, op.payload);
+  const entryMap = new Map<string, EntryRow>();
+  for (const e of server.entries) entryMap.set(entryKey(e.match_id, e.team_number), e);
+  for (const op of Object.values(ob.entries)) entryMap.set(entryKey(op.payload.match_id, op.payload.team_number), op.payload);
+  return {
+    matches: [...matchMap.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    entries: [...entryMap.values()],
+  };
+}
+
+interface StoreValue {
+  ready: boolean;
+  matches: MatchRow[];
+  entries: EntryRow[];
+  online: boolean;
+  syncing: boolean;
+  pending: number;
+  syncError: string | null;
+  lastSync: number | null;
+  refresh: () => Promise<void>;
+  syncNow: () => void;
+  saveMatch: (m: MatchRow) => void;
+  saveEntry: (e: EntryRow) => void;
+}
+
+const StoreContext = createContext<StoreValue | null>(null);
+
+function initialView(): ServerData {
+  return merge(readCache(), readOutbox());
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [view, setView] = useState<ServerData>(initialView);
+  const [ready, setReady] = useState(false);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [syncing, setSyncing] = useState(false);
+  const [pending, setPending] = useState(() => countOutbox(readOutbox()));
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSync, setLastSync] = useState<number | null>(null);
+
+  const serverRef = useRef<ServerData>(readCache());
+  const syncingRef = useRef(false);
+  const queuedRef = useRef(false);
+  const syncRef = useRef<() => Promise<void>>(async () => {});
+
+  const publish = useCallback((server?: ServerData) => {
+    if (server) serverRef.current = server;
+    writeCache(serverRef.current);
+    const ob = readOutbox();
+    setPending(countOutbox(ob));
+    setView(merge(serverRef.current, ob));
+    setReady(true);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOnline(false);
+      return;
+    }
+    try {
+      const data = await fetchAll();
+      publish(data);
+      setLastSync(Date.now());
+      setSyncError(null);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Could not reach the database');
+    }
+  }, [publish]);
+
+  const runSync = useCallback(async () => {
+    if (syncingRef.current) {
+      queuedRef.current = true;
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOnline(false);
+      return;
+    }
+    syncingRef.current = true;
+    setSyncing(true);
+    let sentAny = false;
+    try {
+      // Matches first so entries always have a parent row (foreign key).
+      const first = readOutbox();
+      const matchOps = Object.values(first.matches).sort((a, b) => a.queued_at - b.queued_at);
+      for (const op of matchOps) {
+        await upsertMatch(op.payload);
+        const ob = readOutbox();
+        delete ob.matches[op.payload.id];
+        writeOutbox(ob);
+        setPending(countOutbox(ob));
+        sentAny = true;
+      }
+      const ob2 = readOutbox();
+      const entryOps = Object.values(ob2.entries).sort((a, b) => a.queued_at - b.queued_at);
+      for (const op of entryOps) {
+        await upsertEntry(op.payload);
+        const ob = readOutbox();
+        delete ob.entries[entryKey(op.payload.match_id, op.payload.team_number)];
+        writeOutbox(ob);
+        setPending(countOutbox(ob));
+        sentAny = true;
+      }
+      const data = await fetchAll();
+      publish(data);
+      setLastSync(Date.now());
+      setSyncError(null);
+      if (sentAny) toast('Synced to the hive', 'ok');
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Sync failed');
+      if (typeof navigator !== 'undefined') setOnline(navigator.onLine);
+      if (sentAny) toast('Some scouts are saved on this phone and still waiting to sync', 'warn');
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+      if (queuedRef.current) {
+        queuedRef.current = false;
+        window.setTimeout(() => {
+          void syncRef.current();
+        }, 60);
+      }
+    }
+  }, [publish]);
+
+  syncRef.current = runSync;
+
+  const syncNow = useCallback(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOnline(false);
+      return;
+    }
+    if (countOutbox(readOutbox()) > 0) {
+      void syncRef.current();
+    } else {
+      void refresh();
+    }
+  }, [refresh]);
+
+  const enqueueAndSync = useCallback(() => {
+    publish();
+    void syncRef.current();
+  }, [publish]);
+
+  const saveMatch = useCallback(
+    (m: MatchRow) => {
+      const ob = readOutbox();
+      ob.matches[m.id] = { payload: m, queued_at: Date.now() };
+      writeOutbox(ob);
+      enqueueAndSync();
+    },
+    [enqueueAndSync]
+  );
+
+  const saveEntry = useCallback(
+    (e: EntryRow) => {
+      const ob = readOutbox();
+      ob.entries[entryKey(e.match_id, e.team_number)] = { payload: e, queued_at: Date.now() };
+      writeOutbox(ob);
+      enqueueAndSync();
+    },
+    [enqueueAndSync]
+  );
+
+  useEffect(() => {
+    publish();
+    syncNow();
+    const onOnline = () => {
+      setOnline(true);
+      syncNow();
+    };
+    const onOffline = () => setOnline(false);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) syncNow();
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(() => {
+      if (navigator.onLine && document.visibilityState === 'visible') syncNow();
+    }, 12000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
+  }, [publish, syncNow]);
+
+  const value = useMemo<StoreValue>(
+    () => ({
+      ready,
+      matches: view.matches,
+      entries: view.entries,
+      online,
+      syncing,
+      pending,
+      syncError,
+      lastSync,
+      refresh,
+      syncNow,
+      saveMatch,
+      saveEntry,
+    }),
+    [ready, view, online, syncing, pending, syncError, lastSync, refresh, syncNow, saveMatch, saveEntry]
+  );
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+export function useStore(): StoreValue {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used inside StoreProvider');
+  return ctx;
+}

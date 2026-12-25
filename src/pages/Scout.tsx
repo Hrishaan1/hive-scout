@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { navigate, Link, goBack } from '../lib/router';
 import { allianceFor, entryFor, matchTitle, teamNickname } from '../lib/format';
 import { blankDraft, POINTS, scoreEntry } from '../lib/scoring';
-import { readScoutName, writeScoutName } from '../lib/settings';
+import { getScoutId, readScoutName, writeScoutName } from '../lib/settings';
 import { useStore } from '../lib/store';
 import type { EntryRow } from '../lib/db';
 import { toast } from '../lib/toast';
@@ -60,9 +60,10 @@ function Toggle({ label, hint, checked, onChange }: ToggleProps) {
 }
 
 export default function ScoutPage({ matchId, team }: { matchId: string; team: number }) {
-  const { team: scoutTeam, matches, entries, ready, saveEntry } = useStore();
+  const { squad, matches, entries, ready, saveEntry } = useStore();
+  const scoutId = useMemo(() => getScoutId(), []);
   const match = matches.find((m) => m.id === matchId);
-  const existing = match ? entryFor(entries, matchId, team) : undefined;
+  const existing = match ? entryFor(entries, matchId, team, scoutId) : undefined;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [existingId, setExistingId] = useState<string | null>(null);
   const [createdAt, setCreatedAt] = useState<string | null>(null);
@@ -143,7 +144,7 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
     );
   }
 
-  if (draft === null || !scoutTeam) {
+  if (draft === null) {
     return (
       <div className="page">
         <div className="panel state-card">
@@ -161,11 +162,15 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
     const now = new Date().toISOString();
     const row: EntryRow = {
       id: existingId ?? crypto.randomUUID(),
-      team_id: scoutTeam.id,
       match_id: match.id,
+      event_code: match.event_code,
+      event_name: match.event_name,
       team_number: team,
       alliance,
+      scout_id: scoutId,
       scout_name: draft.scout_name.trim().slice(0, 24),
+      squad_id: squad?.id ?? null,
+      squad_name: squad?.name ?? '',
       auto_leave: draft.auto_leave,
       auto_park: draft.auto_park,
       auto_pollen: draft.auto_pollen,
@@ -301,6 +306,9 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
             <span className="field-label">Scout name</span>
             <input type="text" value={draft.scout_name} onChange={(e) => set('scout_name', e.target.value)} placeholder="Your name" maxLength={24} autoComplete="off" />
           </label>
+          <p className="field-hint field-hint-left">
+            {squad ? `Squad label: ${squad.name}. Your scout joins the shared event board for everyone.` : 'No squad yet. Your scout still joins the shared event board for everyone.'}
+          </p>
           <label className="field notes-field">
             <span className="field-label">What should the drive team know?</span>
             <textarea

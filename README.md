@@ -2,8 +2,10 @@
 
 Mobile-first PWA for live **BIOBUZZ presented by RTX** (FTC 2026–27) match scouting, built for FTC team **28874 ThermoDynamics**.
 
+**Live app:** https://hive-scout.vercel.app
+
 - **Stack:** Vite + React + TypeScript, hand-written service worker + web manifest, Supabase (Postgres + REST) as the shared cloud database.
-- No accounts, no login. Everyone on the team opens the link, picks a match and starts scouting.
+- No accounts, no login. Everyone on the team opens the link, picks a match and starts scouting. The publishable anon key is safe to ship in a client; row level security only opens the two Hive Scout tables.
 
 ## What it does
 
@@ -11,7 +13,7 @@ Mobile-first PWA for live **BIOBUZZ presented by RTX** (FTC 2026–27) match sco
 | --- | --- |
 | Scouting | Pick red and blue alliances (2 teams each), claim one of the four teams, then score with big one-thumb buttons: LEAVE, PARK, POLLEN, NECTAR, HIVE TIPS (AUTO and TELEOP), FLOWERS, PENALTIES and notes. |
 | Matches | Every match is kept in the shared database. Open a match to see each robot's score, breakdown and notes. |
-| Rankings | Robots sorted by average points, consistency or match count, with best score and average hive tips. |
+| Rankings | Robots sorted by average points, consistency or match count, with best score, average hive tips and a match count. |
 | Offline | Scouts and new matches are saved on the phone (localStorage outbox) and synced to Supabase when the phone is back online. The app shell is cached by the service worker, so it opens without signal. |
 | Live | The app refreshes from the database on open, on focus and every 12 seconds. |
 | Install | Web manifest + icons + service worker. Install it from the header button (Chrome/Android) or Share → Add to Home Screen (iOS). Runs fullscreen in standalone mode. |
@@ -37,14 +39,14 @@ Consistency = `100 − (standard deviation ÷ mean) × 100`, clamped to 0–100.
 
 ## Database
 
-Two tables live in the shared Supabase project (`jkwssgkvflobhfecvbom`) in the `public` schema:
+Two tables live in the shared Supabase project (`jkwssgkvflobhfecvbom`, project "Rung") in the `public` schema:
 
 - `hs_matches` — one row per match: event, match number, red 1/2, blue 1/2, created by, created at.
 - `hs_entries` — one row per scouted robot: match id, team, alliance, scout name, all score fields, notes, timestamps. `unique (match_id, team_number)` so a second scout from another phone updates the same robot instead of duplicating it.
 
-Row level security is on. The anon (publishable) key can read, insert and update these two tables only. Nothing personal is stored. The key in `src/lib/db.ts` is the publishable anon key, which is safe to ship in a client.
+Row level security is on. The anon (publishable) key can read, insert and update these two tables only. Nothing personal is stored.
 
-Full DDL: [`supabase/schema.sql`](supabase/schema.sql).
+Full DDL: [`supabase/schema.sql`](supabase/schema.sql). To move to a dedicated Supabase project later, run that SQL there and change `SUPABASE_URL` and `SUPABASE_ANON_KEY` in `src/lib/db.ts`.
 
 > Any team member with the link can read and write the shared data. That is by design: zero login friction.
 
@@ -61,7 +63,8 @@ npm run icons     # regenerate PWA icons from scripts/gen-icons.mjs (also runs o
 ## Deploy
 
 - **GitHub:** https://github.com/Hrishaan1/hive-scout
-- **Vercel:** imported from the GitHub repo; `vercel.json` sets the Vite build, SPA rewrites and service-worker headers. Every push to `main` deploys automatically.
+- **Vercel:** https://hive-scout.vercel.app (project `hive-scout`, linked to the GitHub repo; `vercel.json` sets the Vite build, SPA rewrites and service-worker headers).
+- Pushing to `main` does not deploy by itself on this project. Trigger a deployment from the Vercel dashboard (Deployments → Redeploy) or from the Vercel CLI (`vercel --prod`).
 
 ## Project layout
 

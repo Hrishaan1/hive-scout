@@ -12,15 +12,6 @@ export function matchTitle(m: MatchRow): string {
   return n;
 }
 
-export function matchTeams(m: MatchRow): { number: number; alliance: 'red' | 'blue'; slot: string }[] {
-  return [
-    { number: m.red_1, alliance: 'red', slot: 'Red 1' },
-    { number: m.red_2, alliance: 'red', slot: 'Red 2' },
-    { number: m.blue_1, alliance: 'blue', slot: 'Blue 1' },
-    { number: m.blue_2, alliance: 'blue', slot: 'Blue 2' },
-  ];
-}
-
 export function allianceFor(m: MatchRow, team: number): 'red' | 'blue' | null {
   if (team === m.red_1 || team === m.red_2) return 'red';
   if (team === m.blue_1 || team === m.blue_2) return 'blue';
@@ -54,6 +45,13 @@ export function shortDate(iso: string): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+export function shortTime(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
 export function fmtPts(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
@@ -62,9 +60,15 @@ export function entryFor(entries: EntryRow[], matchId: string, team: number): En
   return entries.find((e) => e.match_id === matchId && e.team_number === team);
 }
 
-export function hexClassFor(team: number): string {
+/** Font-size class for a team number inside a fixed-size tag. */
+export function numClass(team: number): string {
   const len = String(team).length;
-  if (len >= 5) return 'wide';
-  if (len === 4) return 'mid';
+  if (len >= 5) return 'num-wide';
+  if (len === 4) return 'num-mid';
   return '';
+}
+
+/** Normalise a typed join code: uppercase, keep letters and digits. */
+export function cleanCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 }

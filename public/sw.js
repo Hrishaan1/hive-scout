@@ -1,5 +1,5 @@
-/* Hive Scout service worker: app-shell precache + runtime cache. API calls never get cached here. */
-const VERSION = 'hive-scout-v1';
+/* FirstPick service worker: app-shell precache + runtime cache. API calls never get cached here. */
+const VERSION = 'firstpick-v2';
 const SHELL = [
   '/',
   '/index.html',
@@ -30,14 +30,18 @@ self.addEventListener('activate', (event) => {
 });
 
 function isApi(url) {
-  return url.hostname.endsWith('.supabase.co');
+  return (
+    url.hostname.endsWith('.supabase.co') ||
+    url.hostname.endsWith('firstinspires.org') ||
+    url.pathname.startsWith('/api/')
+  );
 }
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (isApi(url)) return; // always live network for shared data
+  if (isApi(url)) return; // always live network for shared data and the FTC API
   if (url.origin !== self.location.origin) return;
 
   // App navigations: network first, fall back to the cached shell.

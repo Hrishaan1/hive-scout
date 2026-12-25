@@ -1,9 +1,10 @@
-// Shared cloud database: Supabase project "Rung" (tables hs_teams, hs_matches, hs_entries, hs_event_syncs).
-// The publishable anon key is safe to ship. Team codes are created and looked up through
-// security-definer functions, so the anon role cannot list teams directly.
+// Shared cloud database: Supabase project "Rung" (tables hs_squads, hs_matches, hs_entries, hs_event_syncs).
+// The publishable anon key is safe to ship. Every squad shares one event pool: reads and writes are
+// open (no login, no team filter). Squad codes are created and looked up through security-definer
+// functions, so the anon role cannot list squads directly.
 export type Alliance = 'red' | 'blue';
 
-export interface TeamRow {
+export interface SquadRow {
   id: string;
   name: string;
   ftc_number: number;
@@ -13,7 +14,7 @@ export interface TeamRow {
 
 export interface MatchRow {
   id: string;
-  team_id: string;
+  event_code: string;
   event_name: string;
   match_number: string;
   red_1: number;
@@ -26,11 +27,15 @@ export interface MatchRow {
 
 export interface EntryRow {
   id: string;
-  team_id: string;
   match_id: string;
+  event_code: string;
+  event_name: string;
   team_number: number;
   alliance: Alliance;
+  scout_id: string;
   scout_name: string;
+  squad_id: string | null;
+  squad_name: string;
   auto_leave: boolean;
   auto_park: boolean;
   auto_pollen: number;
@@ -69,7 +74,6 @@ export interface ScheduleTeam {
 
 export interface EventSyncRow {
   id: string;
-  team_id: string;
   season: number;
   event_code: string;
   event_name: string;
@@ -118,33 +122,32 @@ async function rest<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 }
 
-/* ---------- Teams (through security-definer functions) ---------- */
+/* ---------- Squads (through security-definer functions) ---------- */
 
-export async function createTeam(name: string, ftcNumber: number): Promise<TeamRow> {
-  const row = await rest<TeamRow>('rpc/hs_create_team', {
+export async function createSquad(name: string, ftcNumber: string): Promise<SquadRow> {
+  const row = await rest<SquadRow>('rpc/hs_create_squad', {
     method: 'POST',
     body: JSON.stringify({ p_name: name, p_ftc_number: ftcNumber }),
   });
-  if (!row || !row.join_code) throw new Error('Could not create the team');
+  if (!row || !row.join_code) throw new Error('Could not create the squad');
   return row;
 }
 
-export async function joinTeamByCode(code: string): Promise<TeamRow | null> {
-  const rows = await rest<TeamRow[]>('rpc/hs_join_team', {
+export async function joinSquadByCode(code: string): Promise<SquadRow | null> {
+  const rows = await rest<SquadRow[]>('rpc/hs_join_squad', {
     method: 'POST',
     body: JSON.stringify({ p_code: code }),
   });
   return rows && rows.length > 0 ? rows[0] : null;
 }
 
-/* ---------- Team-scoped scouting data ---------- */
+/* ---------- Shared event pool (no squad filter) ---------- */
 
-export async function fetchAll(teamId: string): Promise<{ matches: MatchRow[]; entries: EntryRow[]; events: EventSyncRow[] }> {
-  const teamFilter = `team_id=eq.${encodeURIComponent(teamId)}`;
+export async function fetchAll(): Promise<{ matches: MatchRow[]; entries: EntryRow[]; events: EventSyncRow[] }> {
   const [matches, entries, events] = await Promise.all([
-    rest<MatchRow[]>(`hs_matches?select=*&${teamFilter}&order=created_at.desc&limit=500`),
-    rest<EntryRow[]>(`hs_entries?select=*&${teamFilter}&order=updated_at.desc&limit=2000`),
-    rest<EventSyncRow[]>(`hs_event_syncs?select=*&${teamFilter}&order=synced_at.desc&limit=20`),
+    rest<MatchRow[]>('hs_matches?select=*&order=created_at.desc&limit=1000'),
+    rest<EntryRow[]>('hs_entries?select=*&order=updated_at.desc&limit=4000'),
+    rest<EventSyncRow[]>('hs_event_syncs?select=*&order=synced_at.desc&limit=50'),
   ]);
   return { matches: matches ?? [], entries: entries ?? [], events: events ?? [] };
 }
@@ -159,7 +162,7 @@ export async function upsertMatch(row: MatchRow): Promise<MatchRow> {
 }
 
 export async function upsertEntry(row: EntryRow): Promise<EntryRow> {
-  const rows = await rest<EntryRow[]>('hs_entries?on_conflict=match_id,team_number', {
+  const rows = await rest<EntryRow[]>('hs_entries?on_conflict=match_id,team_number,scout_id', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
     body: JSON.stringify(row),
@@ -168,7 +171,7 @@ export async function upsertEntry(row: EntryRow): Promise<EntryRow> {
 }
 
 export async function upsertEventSync(row: Omit<EventSyncRow, 'id'>): Promise<EventSyncRow> {
-  const rows = await rest<EventSyncRow[]>('hs_event_syncs?on_conflict=team_id,season,event_code', {
+  const rows = await rest<EventSyncRow[]>('hs_event_syncs?on_conflict=season,event_code', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
     body: JSON.stringify(row),

@@ -1,12 +1,31 @@
 -- FirstPick database schema (Supabase / PostgreSQL)
--- Zero-login FTC scouting: teams are joined with a 6-character code, and every
--- match, scout and synced event is scoped to one team.
--- Run this once in a fresh Supabase project (SQL editor). Safe to re-run.
+-- Shared event pool: every squad on every phone reads and writes the same
+-- event board. Squads are only labels that gather teammates; they never
+-- filter or hide data. No login: the anon (publishable) key can read and
+-- write the scouting tables, with no team filter.
+--
+-- NOTE: this script RESETS the scouting tables (drops and recreates them).
+-- Run it once in the Supabase SQL editor. It is safe to run again on a fresh
+-- dataset.
 
 -- ------------------------------------------------------------
--- 1. Teams (no direct access for anon; only the RPCs below)
+-- 0. Remove the old team-scoped schema (team_id columns, per-team syncs)
 -- ------------------------------------------------------------
-create table if not exists public.hs_teams (
+drop function if exists public.hs_create_team(text, text);
+drop function if exists public.hs_create_team(text, integer);
+drop function if exists public.hs_join_team(text);
+drop function if exists public.hs_create_squad(text, text);
+drop function if exists public.hs_join_squad(text);
+drop table if exists public.hs_entries cascade;
+drop table if exists public.hs_matches cascade;
+drop table if exists public.hs_event_syncs cascade;
+drop table if exists public.hs_teams cascade;
+drop table if exists public.hs_squads cascade;
+
+-- ------------------------------------------------------------
+-- 1. Squads (label only; no direct access for anon, only the RPCs below)
+-- ------------------------------------------------------------
+create table public.hs_squads (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   ftc_number text not null default '',
@@ -14,13 +33,13 @@ create table if not exists public.hs_teams (
   created_at timestamptz not null default now()
 );
 
-alter table public.hs_teams enable row level security;
-revoke all on public.hs_teams from anon, authenticated;
+alter table public.hs_squads enable row level security;
+revoke all on public.hs_squads from anon, authenticated;
 
--- Create a team and return its join code. The code is 6 characters from an
+-- Create a squad and return its join code. The code is 6 characters from an
 -- alphabet without look-alike characters (no 0/O/1/I/L).
-create or replace function public.hs_create_team(p_name text, p_ftc_number text default '')
-returns public.hs_teams
+create or replace function public.hs_create_squad(p_name text, p_ftc_number text default '')
+returns public.hs_squads
 language plpgsql
 security definer
 set search_path = public
@@ -28,13 +47,13 @@ as $$
 declare
   v_alphabet constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   v_code text;
-  v_team public.hs_teams;
+  v_squad public.hs_squads;
   v_try int := 0;
 begin
   p_name := left(trim(coalesce(p_name, '')), 40);
   p_ftc_number := left(trim(coalesce(p_ftc_number, '')), 10);
   if length(p_name) = 0 then
-    raise exception 'Team name is required';
+    raise exception 'Squad name is required';
   end if;
 
   loop
@@ -43,10 +62,10 @@ begin
       into v_code
       from generate_series(1, 6);
     begin
-      insert into public.hs_teams (name, ftc_number, join_code)
+      insert into public.hs_squads (name, ftc_number, join_code)
       values (p_name, p_ftc_number, v_code)
-      returning * into v_team;
-      return v_team;
+      returning * into v_squad;
+      return v_squad;
     exception when unique_violation then
       if v_try > 25 then
         raise exception 'Could not generate a join code, try again';
@@ -56,30 +75,30 @@ begin
 end;
 $$;
 
--- Look up a team by join code (case-insensitive).
-create or replace function public.hs_join_team(p_code text)
-returns public.hs_teams
+-- Look up a squad by join code (case-insensitive).
+create or replace function public.hs_join_squad(p_code text)
+returns public.hs_squads
 language sql
 stable
 security definer
 set search_path = public
 as $$
-  select * from public.hs_teams
+  select * from public.hs_squads
   where join_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'))
   limit 1;
 $$;
 
-revoke all on function public.hs_create_team(text, text) from public;
-revoke all on function public.hs_join_team(text) from public;
-grant execute on function public.hs_create_team(text, text) to anon, authenticated;
-grant execute on function public.hs_join_team(text) to anon, authenticated;
+revoke all on function public.hs_create_squad(text, text) from public;
+revoke all on function public.hs_join_squad(text) from public;
+grant execute on function public.hs_create_squad(text, text) to anon, authenticated;
+grant execute on function public.hs_join_squad(text) to anon, authenticated;
 
 -- ------------------------------------------------------------
--- 2. Matches and scouts, each scoped to a team
+-- 2. Matches: one shared table for every event
 -- ------------------------------------------------------------
-create table if not exists public.hs_matches (
+create table public.hs_matches (
   id uuid primary key,
-  team_id uuid references public.hs_teams (id) on delete cascade,
+  event_code text not null default '',
   event_name text not null default '',
   match_number text not null,
   red_1 int not null,
@@ -90,13 +109,38 @@ create table if not exists public.hs_matches (
   created_at timestamptz not null default now()
 );
 
-create table if not exists public.hs_entries (
+create index hs_matches_event_code_idx on public.hs_matches (event_code);
+create index hs_matches_created_idx on public.hs_matches (created_at desc);
+
+alter table public.hs_matches enable row level security;
+grant select, insert, update, delete on public.hs_matches to anon, authenticated;
+
+drop policy if exists hs_matches_read on public.hs_matches;
+drop policy if exists hs_matches_insert on public.hs_matches;
+drop policy if exists hs_matches_update on public.hs_matches;
+drop policy if exists hs_matches_delete on public.hs_matches;
+
+create policy hs_matches_read on public.hs_matches for select to anon, authenticated using (true);
+create policy hs_matches_insert on public.hs_matches for insert to anon, authenticated with check (true);
+create policy hs_matches_update on public.hs_matches for update to anon, authenticated using (true) with check (true);
+create policy hs_matches_delete on public.hs_matches for delete to anon, authenticated using (true);
+
+-- ------------------------------------------------------------
+-- 3. Scout entries: every entry belongs to an event and carries its
+--    scout name, device id and squad label. Each scout (device) keeps
+--    one entry per robot per match, so many scouts can rate the same robot.
+-- ------------------------------------------------------------
+create table public.hs_entries (
   id uuid primary key,
-  team_id uuid references public.hs_teams (id) on delete cascade,
   match_id uuid not null references public.hs_matches (id) on delete cascade,
+  event_code text not null default '',
+  event_name text not null default '',
   team_number int not null,
   alliance text not null check (alliance in ('red', 'blue')),
+  scout_id text not null default '',
   scout_name text not null default '',
+  squad_id uuid references public.hs_squads (id) on delete set null,
+  squad_name text not null default '',
   auto_leave boolean not null default false,
   auto_park boolean not null default false,
   auto_pollen int not null default 0,
@@ -113,35 +157,20 @@ create table if not exists public.hs_entries (
   notes text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (match_id, team_number)
+  unique (match_id, team_number, scout_id)
 );
 
--- For projects created before team sync: add the team columns in place.
-alter table public.hs_matches add column if not exists team_id uuid references public.hs_teams (id) on delete cascade;
-alter table public.hs_entries add column if not exists team_id uuid references public.hs_teams (id) on delete cascade;
+create index hs_entries_event_code_idx on public.hs_entries (event_code);
+create index hs_entries_match_idx on public.hs_entries (match_id);
+create index hs_entries_updated_idx on public.hs_entries (updated_at desc);
 
-create index if not exists hs_matches_team_idx on public.hs_matches (team_id);
-create index if not exists hs_entries_team_idx on public.hs_entries (team_id);
-create index if not exists hs_entries_match_idx on public.hs_entries (match_id);
-
-alter table public.hs_matches enable row level security;
 alter table public.hs_entries enable row level security;
+grant select, insert, update, delete on public.hs_entries to anon, authenticated;
 
-grant select, insert, update, delete on public.hs_matches, public.hs_entries to anon, authenticated;
-
-drop policy if exists hs_matches_read on public.hs_matches;
-drop policy if exists hs_matches_insert on public.hs_matches;
-drop policy if exists hs_matches_update on public.hs_matches;
-drop policy if exists hs_matches_delete on public.hs_matches;
 drop policy if exists hs_entries_read on public.hs_entries;
 drop policy if exists hs_entries_insert on public.hs_entries;
 drop policy if exists hs_entries_update on public.hs_entries;
 drop policy if exists hs_entries_delete on public.hs_entries;
-
-create policy hs_matches_read on public.hs_matches for select to anon, authenticated using (true);
-create policy hs_matches_insert on public.hs_matches for insert to anon, authenticated with check (true);
-create policy hs_matches_update on public.hs_matches for update to anon, authenticated using (true) with check (true);
-create policy hs_matches_delete on public.hs_matches for delete to anon, authenticated using (true);
 
 create policy hs_entries_read on public.hs_entries for select to anon, authenticated using (true);
 create policy hs_entries_insert on public.hs_entries for insert to anon, authenticated with check (true);
@@ -149,12 +178,10 @@ create policy hs_entries_update on public.hs_entries for update to anon, authent
 create policy hs_entries_delete on public.hs_entries for delete to anon, authenticated using (true);
 
 -- ------------------------------------------------------------
--- 3. Synced FTC event schedules, shared with every teammate
---    (one row per team + season + event code)
+-- 4. Synced FTC event schedules: one shared row per season + event code
 -- ------------------------------------------------------------
-create table if not exists public.hs_event_syncs (
+create table public.hs_event_syncs (
   id uuid primary key default gen_random_uuid(),
-  team_id uuid not null references public.hs_teams (id) on delete cascade,
   season int not null,
   event_code text not null,
   event_name text not null default '',
@@ -162,11 +189,10 @@ create table if not exists public.hs_event_syncs (
   teams jsonb not null default '[]'::jsonb,
   synced_by text not null default '',
   synced_at timestamptz not null default now(),
-  unique (team_id, season, event_code)
+  unique (season, event_code)
 );
 
 alter table public.hs_event_syncs enable row level security;
-
 grant select, insert, update, delete on public.hs_event_syncs to anon, authenticated;
 
 drop policy if exists hs_event_syncs_read on public.hs_event_syncs;

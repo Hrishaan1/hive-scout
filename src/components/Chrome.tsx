@@ -6,7 +6,7 @@ import { toast } from '../lib/toast';
 import { BrandMark, Icon } from './Icon';
 
 export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
-  const { team, online, syncing, pending, syncError, syncNow } = useStore();
+  const { online, syncing, pending, syncError, syncNow } = useStore();
 
   let state: 'live' | 'syncing' | 'queued' | 'offline' | 'error';
   let label: string;
@@ -34,27 +34,23 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
           <BrandMark size={38} />
           <span className="brand-text">
             <span className="brand-name">FIRSTPICK</span>
-            <span className="brand-sub">FTC 28874 · THERMODYNAMICS</span>
+            <span className="brand-sub">FTC EVENT SCOUTING</span>
           </span>
         </Link>
         <div className="topbar-actions">
-          {team && (
-            <button
-              type="button"
-              className="status-pill"
-              data-state={state}
-              onClick={syncNow}
-              aria-label={`Sync status: ${label}. Tap to refresh.`}
-            >
-              <span className="status-dot" aria-hidden="true" />
-              <span>{label}</span>
-            </button>
-          )}
-          {team && (
-            <button type="button" className="menu-btn" onClick={onOpenMenu} aria-label="Open menu">
-              <Icon name="menu" size={22} />
-            </button>
-          )}
+          <button
+            type="button"
+            className="status-pill"
+            data-state={state}
+            onClick={syncNow}
+            aria-label={`Sync status: ${label}. Tap to refresh.`}
+          >
+            <span className="status-dot" aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+          <button type="button" className="menu-btn" onClick={onOpenMenu} aria-label="Open menu">
+            <Icon name="menu" size={22} />
+          </button>
         </div>
       </div>
       <div className="topbar-stripe" aria-hidden="true">
@@ -90,7 +86,7 @@ export function BottomNav() {
 }
 
 export function MenuSheet({ open, onClose, onInstall }: { open: boolean; onClose: () => void; onInstall: () => void }) {
-  const { team, pending, online } = useStore();
+  const { squad, pending, online } = useStore();
 
   useEffect(() => {
     if (!open) return;
@@ -117,15 +113,22 @@ export function MenuSheet({ open, onClose, onInstall }: { open: boolean; onClose
             <Icon name="close" size={20} />
           </button>
         </div>
-        {team && (
+        {squad ? (
           <div className="menu-team">
             <div>
-              <div className="menu-team-label">Scout team</div>
-              <div className="menu-team-name">{team.name}</div>
+              <div className="menu-team-label">Your squad</div>
+              <div className="menu-team-name">{squad.name}</div>
             </div>
             <div className="menu-team-code">
               <span className="menu-team-label">Code</span>
-              <strong>{team.join_code}</strong>
+              <strong>{squad.join_code}</strong>
+            </div>
+          </div>
+        ) : (
+          <div className="menu-team">
+            <div>
+              <div className="menu-team-label">No squad yet</div>
+              <div className="menu-team-name">Scouting solo</div>
             </div>
           </div>
         )}
@@ -133,8 +136,8 @@ export function MenuSheet({ open, onClose, onInstall }: { open: boolean; onClose
           <button type="button" className="menu-row" onClick={() => go('/team')}>
             <Icon name="qr" size={22} />
             <span>
-              <strong>Team &amp; join code</strong>
-              <small>Show the code and QR for teammates</small>
+              <strong>{squad ? 'Squad & join code' : 'Join or create a squad'}</strong>
+              <small>{squad ? 'Show the code and QR for squadmates' : 'Add a squad label to your scouts'}</small>
             </span>
             <Icon name="next" size={18} />
           </button>
@@ -142,15 +145,7 @@ export function MenuSheet({ open, onClose, onInstall }: { open: boolean; onClose
             <Icon name="calendar" size={22} />
             <span>
               <strong>Sync event</strong>
-              <small>Pull the FTC match schedule for your team</small>
-            </span>
-            <Icon name="next" size={18} />
-          </button>
-          <button type="button" className="menu-row" onClick={() => go('/settings')}>
-            <Icon name="settings" size={22} />
-            <span>
-              <strong>FTC API settings</strong>
-              <small>Username and token, stored on this phone</small>
+              <small>Find or type an FTC event and pull its schedule</small>
             </span>
             <Icon name="next" size={18} />
           </button>

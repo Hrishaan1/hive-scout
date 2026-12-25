@@ -1,7 +1,7 @@
-import { Hex, TeamHex } from '../components/Hex';
+import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { Link, goBack } from '../lib/router';
-import { entryFor, fmtPts, matchTitle, relativeTime, shortDate, teamNickname } from '../lib/format';
+import { entryFor, matchTitle, relativeTime, shortDate, teamNickname } from '../lib/format';
 import { scoreEntry } from '../lib/scoring';
 import { useStore } from '../lib/store';
 import type { Alliance, MatchRow } from '../lib/db';
@@ -15,14 +15,14 @@ function TeamCard({ match, team, alliance }: { match: MatchRow; team: number; al
     return (
       <div className={`team-result team-result-${alliance} empty`}>
         <div className="tr-head">
-          <TeamHex team={team} alliance={alliance} size={48} />
+          <TeamTag team={team} tone={alliance} size={48} />
           <div className="tr-team">
-            <div className="tr-num">Team {team}</div>
+            <div className="tr-num">TEAM {team}</div>
             <div className="tr-name">{nickname ?? 'Not scouted yet'}</div>
           </div>
         </div>
         <Link to={`/scout/${match.id}/${team}`} className="btn btn-ghost btn-small btn-block">
-          <Icon name="plus" size={18} /> Scout team {team}
+          <Icon name="plus" size={18} /> SCOUT TEAM {team}
         </Link>
       </div>
     );
@@ -32,14 +32,14 @@ function TeamCard({ match, team, alliance }: { match: MatchRow; team: number; al
   return (
     <div className={`team-result team-result-${alliance}`}>
       <div className="tr-head">
-        <TeamHex team={team} alliance={alliance} size={48} />
+        <TeamTag team={team} tone={alliance} size={48} />
         <div className="tr-team">
-          <div className="tr-num">Team {team}</div>
-          <div className="tr-name">{nickname ?? `${alliance === 'red' ? 'Red' : 'Blue'} alliance`}</div>
+          <div className="tr-num">TEAM {team}</div>
+          <div className="tr-name">{nickname ?? `${alliance} alliance`}</div>
         </div>
         <div className="tr-score">
           <span className="tr-score-num">{score.total}</span>
-          <small>pts</small>
+          <small>PTS</small>
         </div>
       </div>
 
@@ -96,14 +96,14 @@ export default function MatchDetailPage({ matchId }: { matchId: string }) {
         <button type="button" className="back-btn" onClick={() => goBack('/matches')}>
           <Icon name="back" size={20} /> Back
         </button>
-        <div className="card state-card">
-          <Hex tone="soft" size={56}>
+        <div className="panel state-card">
+          <BlockTag tone="ink" size="lg">
             ?
-          </Hex>
+          </BlockTag>
           <h2>{ready ? 'Match not found' : 'Loading match…'}</h2>
           {ready && (
             <>
-              <p>This match is not in the shared database yet. Check your signal, then open Matches again.</p>
+              <p>This match is not on your team's board yet. Check your signal, then open Matches again.</p>
               <Link to="/matches" className="btn btn-primary">
                 All matches
               </Link>
@@ -123,17 +123,18 @@ export default function MatchDetailPage({ matchId }: { matchId: string }) {
       </button>
 
       <header className="page-head detail-head">
+        <span className="kicker">SCORECARD · {scouted}/4 ROBOTS</span>
         <h1 className="page-title">{matchTitle(match)}</h1>
         <p className="page-sub">
           {match.event_name.trim() || 'Unnamed event'} · {shortDate(match.created_at)}
-          {match.created_by ? ` · set up by ${match.created_by}` : ''} · {scouted}/4 robots scouted
+          {match.created_by ? ` · set up by ${match.created_by}` : ''}
         </p>
       </header>
 
       <section className="alliance-block" aria-label="Red alliance">
         <div className="alliance-head alliance-red">
-          <span className="dot dot-red" aria-hidden="true" />
-          <h2>Red alliance</h2>
+          <span className="alliance-bar" aria-hidden="true" />
+          <h2>RED ALLIANCE</h2>
         </div>
         <div className="alliance-teams">
           <TeamCard match={match} team={match.red_1} alliance="red" />
@@ -143,8 +144,8 @@ export default function MatchDetailPage({ matchId }: { matchId: string }) {
 
       <section className="alliance-block" aria-label="Blue alliance">
         <div className="alliance-head alliance-blue">
-          <span className="dot dot-blue" aria-hidden="true" />
-          <h2>Blue alliance</h2>
+          <span className="alliance-bar" aria-hidden="true" />
+          <h2>BLUE ALLIANCE</h2>
         </div>
         <div className="alliance-teams">
           <TeamCard match={match} team={match.blue_1} alliance="blue" />
@@ -153,7 +154,7 @@ export default function MatchDetailPage({ matchId }: { matchId: string }) {
       </section>
 
       <p className="detail-note">
-        Scores use BIOBUZZ match points: LEAVE {3}, PARK 5, HIVE TIP 20, scoring elements {fmtPts(2)}, FLOWER bonus 5, FLOWER elements 2. Fouls add points to the other alliance.
+        BIOBUZZ match points: LEAVE 3, PARK 5, HIVE TIP 20, scoring elements 2, FLOWER bonus 5, FLOWER elements 2. Fouls add points to the other alliance.
       </p>
     </div>
   );

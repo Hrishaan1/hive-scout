@@ -7,10 +7,10 @@ import { toast } from '../lib/toast';
 
 const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, 5);
 
-export function CreateTeamForm() {
-  const { createNewTeam } = useStore();
+export function CreateSquadForm() {
+  const { createNewSquad } = useStore();
   const [name, setName] = useState('');
-  const [ftcNumber, setFtcNumber] = useState('28874');
+  const [ftcNumber, setFtcNumber] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -18,17 +18,15 @@ export function CreateTeamForm() {
     e.preventDefault();
     if (busy) return;
     const cleanName = name.trim();
-    if (!cleanName) return setError('Give your scout team a name, for example "ThermoDynamics Scouts".');
-    const num = Number(ftcNumber);
-    if (!ftcNumber || !Number.isInteger(num) || num < 1 || num > 99999) return setError('Enter your FTC team number, for example 28874.');
+    if (!cleanName) return setError('Give your squad a name, for example "ThermoDynamics Scouts".');
     setError('');
     setBusy(true);
     try {
-      const row = await createNewTeam(cleanName, num);
-      toast(`Team created · code ${row.join_code}`, 'ok');
+      const row = await createNewSquad(cleanName, ftcNumber);
+      toast(`Squad created · code ${row.join_code}`, 'ok');
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the team. Try again.');
+      setError(err instanceof Error ? err.message : 'Could not create the squad. Try again.');
     } finally {
       setBusy(false);
     }
@@ -37,16 +35,16 @@ export function CreateTeamForm() {
   return (
     <form className="panel onboard-panel" onSubmit={submit} noValidate>
       <div className="panel-head onboard-head-red">
-        <span className="panel-tag">NEW TEAM</span>
-        <h2>Create a team</h2>
+        <span className="panel-tag">NEW SQUAD</span>
+        <h2>Create a squad</h2>
       </div>
       <div className="panel-body">
         <label className="field">
-          <span className="field-label">Team name</span>
+          <span className="field-label">Squad name</span>
           <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. ThermoDynamics Scouts" autoComplete="off" maxLength={40} required />
         </label>
         <label className="field">
-          <span className="field-label">FTC team number</span>
+          <span className="field-label">FTC team number (optional)</span>
           <input
             type="text"
             inputMode="numeric"
@@ -56,7 +54,6 @@ export function CreateTeamForm() {
             placeholder="28874"
             autoComplete="off"
             maxLength={5}
-            required
           />
         </label>
         {error && (
@@ -65,17 +62,17 @@ export function CreateTeamForm() {
           </p>
         )}
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? 'Creating…' : 'Create team'}
+          {busy ? 'Creating…' : 'Create squad'}
           <Icon name="next" size={19} />
         </button>
-        <p className="field-hint">You get a 6-character join code and a QR code to share with your scouts.</p>
+        <p className="field-hint">You get a 6-character code and a QR code to share with your squadmates. Your scouts go to the shared event board either way.</p>
       </div>
     </form>
   );
 }
 
-export function JoinTeamForm({ initialCode = '', autoFocus = false }: { initialCode?: string; autoFocus?: boolean }) {
-  const { joinExistingTeam } = useStore();
+export function JoinSquadForm({ initialCode = '', autoFocus = false }: { initialCode?: string; autoFocus?: boolean }) {
+  const { joinExistingSquad } = useStore();
   const [code, setCode] = useState(cleanCode(initialCode).slice(0, 6));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -93,15 +90,15 @@ export function JoinTeamForm({ initialCode = '', autoFocus = false }: { initialC
     setError('');
     setBusy(true);
     try {
-      const row = await joinExistingTeam(clean);
+      const row = await joinExistingSquad(clean);
       if (!row) {
-        setError(`No team found with code ${clean}. Check the code with your teammate and try again.`);
+        setError(`No squad found with code ${clean}. Check the code with your squadmate and try again.`);
         return;
       }
       toast(`Joined ${row.name}`, 'ok');
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not join the team. Try again.');
+      setError(err instanceof Error ? err.message : 'Could not join the squad. Try again.');
     } finally {
       setBusy(false);
     }
@@ -111,18 +108,18 @@ export function JoinTeamForm({ initialCode = '', autoFocus = false }: { initialC
     <form className="panel onboard-panel" onSubmit={submit} noValidate>
       <div className="panel-head onboard-head-blue">
         <span className="panel-tag">HAVE A CODE?</span>
-        <h2>Join a team</h2>
+        <h2>Join a squad</h2>
       </div>
       <div className="panel-body">
         <label className="field">
-          <span className="field-label">6-character join code</span>
+          <span className="field-label">6-character squad code</span>
           <input
             ref={inputRef}
             type="text"
             className="code-input"
             value={code}
             onChange={(e) => setCode(cleanCode(e.target.value).slice(0, 6))}
-            placeholder="ABC123"
+            placeholder="ABC234"
             autoComplete="off"
             autoCapitalize="characters"
             autoCorrect="off"
@@ -138,10 +135,10 @@ export function JoinTeamForm({ initialCode = '', autoFocus = false }: { initialC
           </p>
         )}
         <button type="submit" className="btn btn-blue btn-block" disabled={busy}>
-          {busy ? 'Joining…' : 'Join team'}
+          {busy ? 'Joining…' : 'Join squad'}
           <Icon name="next" size={19} />
         </button>
-        <p className="field-hint">Or scan your teammate's QR code with your phone camera. It opens FirstPick and joins you automatically.</p>
+        <p className="field-hint">Or scan your squadmate's QR code with your phone camera. It opens FirstPick and joins you automatically.</p>
       </div>
     </form>
   );
@@ -156,27 +153,37 @@ export default function OnboardingPage() {
           <span>FIRSTPICK</span>
         </div>
         <h1 className="onboard-title">
-          SCOUT THE MATCH.
+          ONE BOARD.
           <br />
-          <span className="hl-red">MAKE THE</span> <span className="hl-blue">FIRST PICK.</span>
+          <span className="hl-red">EVERY</span> <span className="hl-blue">SCOUT.</span>
         </h1>
         <p className="onboard-sub">
-          BIOBUZZ scouting for FTC 28874 ThermoDynamics. Join your scout team once, then every match, scout and ranking stays in sync for everyone on that team.
+          Shared BIOBUZZ scouting for the whole event. Every scout at the event adds to the same rankings and match browser. A squad is just a label that shows who you scout with.
         </p>
       </section>
-      <CreateTeamForm />
+
+      <Link to="/" className="btn btn-primary btn-block onboard-browse">
+        <Icon name="podium" size={20} /> Browse the event board first
+        <Icon name="next" size={19} />
+      </Link>
+      <p className="field-hint onboard-browse-hint">No squad needed to look around. Join or create one whenever you want.</p>
+
+      <div className="or-bar" aria-hidden="true">
+        <span>OR ADD A SQUAD LABEL</span>
+      </div>
+      <CreateSquadForm />
       <div className="or-bar" aria-hidden="true">
         <span>OR</span>
       </div>
-      <JoinTeamForm />
-      <p className="onboard-foot">No accounts. No passwords. One short code keeps your team's data together.</p>
+      <JoinSquadForm />
+      <p className="onboard-foot">No accounts. No passwords. One shared event board, and a squad code if you want your crew grouped together.</p>
     </div>
   );
 }
 
 export function JoinPage({ code }: { code: string }) {
-  const { team, joinExistingTeam } = useStore();
-  const [status, setStatus] = useState<'joining' | 'notfound' | 'error' | 'same'>('joining');
+  const { joinExistingSquad } = useStore();
+  const [status, setStatus] = useState<'joining' | 'notfound' | 'error'>('joining');
   const [error, setError] = useState('');
   const clean = cleanCode(code).slice(0, 6);
 
@@ -187,7 +194,7 @@ export function JoinPage({ code }: { code: string }) {
     }
     setStatus('joining');
     try {
-      const row = await joinExistingTeam(clean);
+      const row = await joinExistingSquad(clean);
       if (row) {
         toast(`Joined ${row.name}`, 'ok');
         navigate('/', { replace: true });
@@ -201,10 +208,6 @@ export function JoinPage({ code }: { code: string }) {
   };
 
   useEffect(() => {
-    if (team) {
-      navigate('/', { replace: true });
-      return;
-    }
     void attempt();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -218,17 +221,17 @@ export function JoinPage({ code }: { code: string }) {
         </div>
         <h1 className="onboard-title">
           JOIN A<br />
-          <span className="hl-amber">SCOUT TEAM.</span>
+          <span className="hl-amber">SQUAD.</span>
         </h1>
       </section>
 
       {status === 'joining' && (
         <div className="panel">
           <div className="panel-head onboard-head-amber">
-            <h2>Joining team {clean || '…'}</h2>
+            <h2>Joining squad {clean || '…'}</h2>
           </div>
           <div className="panel-body">
-            <p className="msg msg-info">Checking the join code…</p>
+            <p className="msg msg-info">Checking the squad code…</p>
           </div>
         </div>
       )}
@@ -252,11 +255,11 @@ export function JoinPage({ code }: { code: string }) {
       {status === 'notfound' && (
         <>
           <p className="msg msg-error" role="alert">
-            <Icon name="warning" size={17} /> {clean.length === 6 ? `No team found with code ${clean}.` : 'That join link is missing its code.'} Type the code again, or create a new team.
+            <Icon name="warning" size={17} /> {clean.length === 6 ? `No squad found with code ${clean}.` : 'That join link is missing its code.'} Type the code again, or browse the event board without a squad.
           </p>
-          <JoinTeamForm initialCode={clean} autoFocus />
+          <JoinSquadForm initialCode={clean} autoFocus />
           <p className="onboard-foot">
-            Need a new team instead? <Link to="/welcome" className="text-link">Create or join</Link>
+            <Link to="/" className="text-link">Browse the event board</Link> or <Link to="/welcome" className="text-link">create a new squad</Link>.
           </p>
         </>
       )}

@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Hex, TeamHex } from '../components/Hex';
+import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { navigate, Link, goBack } from '../lib/router';
 import { allianceFor, entryFor, matchTitle, teamNickname } from '../lib/format';
 import { blankDraft, POINTS, scoreEntry } from '../lib/scoring';
+import { readScoutName, writeScoutName } from '../lib/settings';
 import { useStore } from '../lib/store';
 import type { EntryRow } from '../lib/db';
 import { toast } from '../lib/toast';
-
-const NAME_KEY = 'hive_scout_name_v1';
 
 type Draft = ReturnType<typeof blankDraft>;
 
@@ -61,7 +60,7 @@ function Toggle({ label, hint, checked, onChange }: ToggleProps) {
 }
 
 export default function ScoutPage({ matchId, team }: { matchId: string; team: number }) {
-  const { matches, entries, ready, saveEntry } = useStore();
+  const { team: scoutTeam, matches, entries, ready, saveEntry } = useStore();
   const match = matches.find((m) => m.id === matchId);
   const existing = match ? entryFor(entries, matchId, team) : undefined;
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -96,13 +95,7 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
       setCreatedAt(existing.created_at);
       setEditing(true);
     } else {
-      let savedName = '';
-      try {
-        savedName = localStorage.getItem(NAME_KEY) ?? '';
-      } catch {
-        /* ignore */
-      }
-      setDraft({ ...blankDraft(), scout_name: savedName });
+      setDraft({ ...blankDraft(), scout_name: readScoutName() });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [match, existing, draft]);
@@ -111,7 +104,7 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
     if (!ready) {
       return (
         <div className="page">
-          <div className="card state-card">
+          <div className="panel state-card">
             <h2>Loading match…</h2>
           </div>
         </div>
@@ -119,10 +112,10 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
     }
     return (
       <div className="page">
-        <div className="card state-card">
-          <Hex tone="soft" size={56}>
+        <div className="panel state-card">
+          <BlockTag tone="ink" size="lg">
             ?
-          </Hex>
+          </BlockTag>
           <h2>Match not found</h2>
           <p>This match is not saved on this phone yet. Go back and set up the match, or open it from Matches once you are online.</p>
           <Link to="/" className="btn btn-primary">
@@ -137,8 +130,10 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
   if (alliance === null) {
     return (
       <div className="page">
-        <div className="card state-card">
-          <h2>Team {team} is not in {matchTitle(match)}</h2>
+        <div className="panel state-card">
+          <h2>
+            Team {team} is not in {matchTitle(match)}
+          </h2>
           <p>Go back and pick one of the four teams in this match.</p>
           <Link to={`/matches/${match.id}`} className="btn btn-primary">
             Open {matchTitle(match)}
@@ -148,10 +143,10 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
     );
   }
 
-  if (draft === null) {
+  if (draft === null || !scoutTeam) {
     return (
       <div className="page">
-        <div className="card state-card">
+        <div className="panel state-card">
           <h2>Loading scout…</h2>
         </div>
       </div>
@@ -166,6 +161,7 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
     const now = new Date().toISOString();
     const row: EntryRow = {
       id: existingId ?? crypto.randomUUID(),
+      team_id: scoutTeam.id,
       match_id: match.id,
       team_number: team,
       alliance,
@@ -187,11 +183,7 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
       created_at: createdAt ?? now,
       updated_at: now,
     };
-    try {
-      if (row.scout_name) localStorage.setItem(NAME_KEY, row.scout_name);
-    } catch {
-      /* ignore */
-    }
+    if (row.scout_name) writeScoutName(row.scout_name);
     saveEntry(row);
     navigate(`/matches/${match.id}`, { replace: true });
     toast(navigator.onLine ? `Scout saved · ${score.total} pts` : `Saved on this phone · will sync when online`, navigator.onLine ? 'ok' : 'warn');
@@ -209,108 +201,123 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
         </span>
       </div>
 
-      <div className="scout-hero">
+      <div className={`scout-hero scout-hero-${alliance}`}>
         <div className="scout-team">
-          <TeamHex team={team} alliance={alliance} size={64} />
+          <TeamTag team={team} tone={alliance} size={66} />
           <div className="scout-team-text">
-            <div className="scout-team-num">Team {team}</div>
+            <div className="scout-kicker">{alliance} alliance</div>
+            <div className="scout-team-num">TEAM {team}</div>
             <div className="scout-team-sub">
-              {nickname ?? `${alliance === 'red' ? 'Red' : 'Blue'} alliance`}
+              {nickname ?? 'BIOBUZZ robot'}
               {editing ? ' · editing saved scout' : ''}
             </div>
           </div>
         </div>
         <div className="scout-score">
           <span className="score-num">{score.total}</span>
-          <span className="score-unit">pts</span>
+          <span className="score-unit">PTS</span>
         </div>
       </div>
 
       <div className="score-strip" aria-live="polite">
-        <span>
-          AUTO <strong>{score.auto}</strong>
+        <span className="strip-auto">
+          <em>AUTO</em>
+          <strong>{score.auto}</strong>
         </span>
-        <span>
-          TELEOP <strong>{score.teleop}</strong>
+        <span className="strip-teleop">
+          <em>TELEOP</em>
+          <strong>{score.teleop}</strong>
         </span>
-        <span>
-          END <strong>{score.end}</strong>
+        <span className="strip-end">
+          <em>END</em>
+          <strong>{score.end}</strong>
         </span>
         {score.penaltyPoints > 0 && (
           <span className="strip-foul">
-            FOULS <strong>+{score.penaltyPoints} opp</strong>
+            <em>FOULS</em>
+            <strong>+{score.penaltyPoints} OPP</strong>
           </span>
         )}
       </div>
 
-      <section className="card phase phase-auto" aria-labelledby="auto-title">
-        <div className="phase-head">
-          <span className="phase-dot" aria-hidden="true" />
-          <h2 id="auto-title">Auto · first 30 s</h2>
+      <section className="panel phase phase-auto" aria-labelledby="auto-title">
+        <div className="panel-head">
+          <span className="panel-index">01</span>
+          <h2 id="auto-title">AUTO · FIRST 30 S</h2>
         </div>
-        <div className="toggle-stack">
-          <Toggle label="LEAVE" hint={`Robot moved off the start line · +${POINTS.leave} pts`} checked={draft.auto_leave} onChange={(v) => set('auto_leave', v)} />
-          <Toggle label="PARK" hint={`Robot parked at the end of AUTO · +${POINTS.park} pts`} checked={draft.auto_park} onChange={(v) => set('auto_park', v)} />
+        <div className="phase-body">
+          <div className="toggle-stack">
+            <Toggle label="LEAVE" hint={`Robot moved off the start line · +${POINTS.leave} pts`} checked={draft.auto_leave} onChange={(v) => set('auto_leave', v)} />
+            <Toggle label="PARK" hint={`Robot parked at the end of AUTO · +${POINTS.park} pts`} checked={draft.auto_park} onChange={(v) => set('auto_park', v)} />
+          </div>
+          <Counter label="Pollen scored" hint={`+${POINTS.element} pts each`} value={draft.auto_pollen} onChange={(v) => set('auto_pollen', v)} />
+          <Counter label="Nectar scored" hint={`+${POINTS.element} pts each`} value={draft.auto_nectar} onChange={(v) => set('auto_nectar', v)} />
+          <Counter label="Hive tips" hint={`+${POINTS.hiveTip} pts each`} value={draft.auto_hive_tips} onChange={(v) => set('auto_hive_tips', v)} />
         </div>
-        <Counter label="Pollen scored" hint={`+${POINTS.element} pts each`} value={draft.auto_pollen} onChange={(v) => set('auto_pollen', v)} />
-        <Counter label="Nectar scored" hint={`+${POINTS.element} pts each`} value={draft.auto_nectar} onChange={(v) => set('auto_nectar', v)} />
-        <Counter label="Hive tips" hint={`+${POINTS.hiveTip} pts each`} value={draft.auto_hive_tips} onChange={(v) => set('auto_hive_tips', v)} />
       </section>
 
-      <section className="card phase phase-teleop" aria-labelledby="teleop-title">
-        <div className="phase-head">
-          <span className="phase-dot" aria-hidden="true" />
-          <h2 id="teleop-title">Teleop · 2 min</h2>
+      <section className="panel phase phase-teleop" aria-labelledby="teleop-title">
+        <div className="panel-head">
+          <span className="panel-index">02</span>
+          <h2 id="teleop-title">TELEOP · 2 MIN</h2>
         </div>
-        <Toggle label="PARK" hint={`Robot parked at the end of the match · +${POINTS.park} pts`} checked={draft.tele_park} onChange={(v) => set('tele_park', v)} />
-        <Counter label="Pollen scored" hint={`+${POINTS.element} pts each`} value={draft.tele_pollen} onChange={(v) => set('tele_pollen', v)} />
-        <Counter label="Nectar scored" hint={`+${POINTS.element} pts each`} value={draft.tele_nectar} onChange={(v) => set('tele_nectar', v)} />
-        <Counter label="Hive tips" hint={`+${POINTS.hiveTip} pts each · total tips ${score.hiveTips}`} value={draft.tele_hive_tips} onChange={(v) => set('tele_hive_tips', v)} />
+        <div className="phase-body">
+          <Toggle label="PARK" hint={`Robot parked at the end of the match · +${POINTS.park} pts`} checked={draft.tele_park} onChange={(v) => set('tele_park', v)} />
+          <Counter label="Pollen scored" hint={`+${POINTS.element} pts each`} value={draft.tele_pollen} onChange={(v) => set('tele_pollen', v)} />
+          <Counter label="Nectar scored" hint={`+${POINTS.element} pts each`} value={draft.tele_nectar} onChange={(v) => set('tele_nectar', v)} />
+          <Counter label="Hive tips" hint={`+${POINTS.hiveTip} pts each · total tips ${score.hiveTips}`} value={draft.tele_hive_tips} onChange={(v) => set('tele_hive_tips', v)} />
+        </div>
       </section>
 
-      <section className="card phase phase-end" aria-labelledby="end-title">
-        <div className="phase-head">
-          <span className="phase-dot" aria-hidden="true" />
-          <h2 id="end-title">Flowers · last 60 s</h2>
+      <section className="panel phase phase-end" aria-labelledby="end-title">
+        <div className="panel-head">
+          <span className="panel-index">03</span>
+          <h2 id="end-title">FLOWERS · LAST 60 S</h2>
         </div>
-        <Counter label="Flowers filled" hint={`Bottom NECTAR bonus · +${POINTS.flowerFilled} pts each`} value={draft.flowers_filled} onChange={(v) => set('flowers_filled', v)} />
-        <Counter label="Elements in flowers" hint={`POLLEN or NECTAR in owned flowers · +${POINTS.flowerElement} pts each`} value={draft.flower_elements} onChange={(v) => set('flower_elements', v)} />
+        <div className="phase-body">
+          <Counter label="Flowers filled" hint={`Bottom NECTAR bonus · +${POINTS.flowerFilled} pts each`} value={draft.flowers_filled} onChange={(v) => set('flowers_filled', v)} />
+          <Counter label="Elements in flowers" hint={`POLLEN or NECTAR in owned flowers · +${POINTS.flowerElement} pts each`} value={draft.flower_elements} onChange={(v) => set('flower_elements', v)} />
+        </div>
       </section>
 
-      <section className="card phase phase-fouls" aria-labelledby="fouls-title">
-        <div className="phase-head">
-          <span className="phase-dot" aria-hidden="true" />
-          <h2 id="fouls-title">Penalties</h2>
+      <section className="panel phase phase-fouls" aria-labelledby="fouls-title">
+        <div className="panel-head">
+          <span className="panel-index">04</span>
+          <h2 id="fouls-title">PENALTIES</h2>
         </div>
-        <Counter label="Minor fouls" hint={`+${POINTS.minorFoul} pts to the other alliance each`} value={draft.minor_fouls} onChange={(v) => set('minor_fouls', v)} />
-        <Counter label="Major fouls" hint={`+${POINTS.majorFoul} pts to the other alliance each`} value={draft.major_fouls} onChange={(v) => set('major_fouls', v)} />
+        <div className="phase-body">
+          <Counter label="Minor fouls" hint={`+${POINTS.minorFoul} pts to the other alliance each`} value={draft.minor_fouls} onChange={(v) => set('minor_fouls', v)} />
+          <Counter label="Major fouls" hint={`+${POINTS.majorFoul} pts to the other alliance each`} value={draft.major_fouls} onChange={(v) => set('major_fouls', v)} />
+        </div>
       </section>
 
-      <section className="card phase phase-notes" aria-labelledby="notes-title">
-        <div className="phase-head">
-          <span className="phase-dot" aria-hidden="true" />
-          <h2 id="notes-title">Notes</h2>
+      <section className="panel phase phase-notes" aria-labelledby="notes-title">
+        <div className="panel-head">
+          <span className="panel-index">05</span>
+          <h2 id="notes-title">NOTES</h2>
         </div>
-        <label className="field">
-          <span className="field-label">Scout name</span>
-          <input type="text" value={draft.scout_name} onChange={(e) => set('scout_name', e.target.value)} placeholder="Your name" maxLength={24} autoComplete="off" />
-        </label>
-        <label className="field notes-field">
-          <span className="field-label">What should the drive team know?</span>
-          <textarea
-            value={draft.notes}
-            onChange={(e) => set('notes', e.target.value)}
-            placeholder="e.g. Fast cycler, tips hive early, strong defender, intake jammed late…"
-            maxLength={600}
-            rows={3}
-          />
-        </label>
+        <div className="phase-body">
+          <label className="field">
+            <span className="field-label">Scout name</span>
+            <input type="text" value={draft.scout_name} onChange={(e) => set('scout_name', e.target.value)} placeholder="Your name" maxLength={24} autoComplete="off" />
+          </label>
+          <label className="field notes-field">
+            <span className="field-label">What should the drive team know?</span>
+            <textarea
+              value={draft.notes}
+              onChange={(e) => set('notes', e.target.value)}
+              placeholder="e.g. Fast cycler, tips hive early, strong defender, intake jammed late…"
+              maxLength={600}
+              rows={3}
+            />
+          </label>
+        </div>
       </section>
 
       <div className="save-bar">
         <button type="button" className="btn btn-primary btn-save" onClick={handleSave}>
-          <span>{editing ? 'Update scout' : 'Save scout'}</span>
-          <span className="save-pts">{score.total} pts</span>
+          <span>{editing ? 'UPDATE SCOUT' : 'SAVE SCOUT'}</span>
+          <span className="save-pts">{score.total} PTS</span>
         </button>
       </div>
     </div>

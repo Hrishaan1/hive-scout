@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, usePath } from '../lib/router';
+import { Link, navigate, usePath } from '../lib/router';
 import { useStore } from '../lib/store';
 import { useInstall } from '../lib/install';
 import { toast } from '../lib/toast';
 import { BrandMark, Icon } from './Icon';
 
-export function Header({ onOpenInstall }: { onOpenInstall: () => void }) {
-  const { online, syncing, pending, syncError, syncNow } = useStore();
+export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
+  const { team, online, syncing, pending, syncError, syncNow } = useStore();
 
   let state: 'live' | 'syncing' | 'queued' | 'offline' | 'error';
   let label: string;
@@ -15,13 +15,13 @@ export function Header({ onOpenInstall }: { onOpenInstall: () => void }) {
     label = pending > 0 ? `Offline · ${pending} saved` : 'Offline';
   } else if (syncing) {
     state = 'syncing';
-    label = 'Syncing…';
+    label = 'Syncing';
   } else if (pending > 0) {
     state = 'queued';
     label = `${pending} waiting`;
   } else if (syncError) {
     state = 'error';
-    label = 'Tap to retry';
+    label = 'Retry';
   } else {
     state = 'live';
     label = 'Live';
@@ -30,28 +30,37 @@ export function Header({ onOpenInstall }: { onOpenInstall: () => void }) {
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <Link to="/" className="brand" aria-label="Hive Scout home">
+        <Link to="/" className="brand" aria-label="FirstPick home">
           <BrandMark size={38} />
           <span className="brand-text">
-            <span className="brand-name">HIVE SCOUT</span>
-            <span className="brand-sub">28874 · ThermoDynamics</span>
+            <span className="brand-name">FIRSTPICK</span>
+            <span className="brand-sub">FTC 28874 · THERMODYNAMICS</span>
           </span>
         </Link>
         <div className="topbar-actions">
-          <button
-            type="button"
-            className="status-pill"
-            data-state={state}
-            onClick={syncNow}
-            aria-label={`Sync status: ${label}. Tap to refresh.`}
-          >
-            <span className="status-dot" aria-hidden="true" />
-            <span>{label}</span>
-          </button>
-          <button type="button" className="icon-btn" onClick={onOpenInstall} aria-label="Install Hive Scout">
-            <Icon name="download" size={20} />
-          </button>
+          {team && (
+            <button
+              type="button"
+              className="status-pill"
+              data-state={state}
+              onClick={syncNow}
+              aria-label={`Sync status: ${label}. Tap to refresh.`}
+            >
+              <span className="status-dot" aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          )}
+          {team && (
+            <button type="button" className="menu-btn" onClick={onOpenMenu} aria-label="Open menu">
+              <Icon name="menu" size={22} />
+            </button>
+          )}
         </div>
+      </div>
+      <div className="topbar-stripe" aria-hidden="true">
+        <i />
+        <i />
+        <i />
       </div>
     </header>
   );
@@ -70,13 +79,104 @@ export function BottomNav() {
         {items.map((item) => (
           <Link key={item.to} to={item.to} className={`nav-item ${item.active ? 'active' : ''}`} aria-current={item.active ? 'page' : undefined}>
             <span className="nav-ico">
-              <Icon name={item.icon} size={22} />
+              <Icon name={item.icon} size={21} />
             </span>
             <span>{item.label}</span>
           </Link>
         ))}
       </div>
     </nav>
+  );
+}
+
+export function MenuSheet({ open, onClose, onInstall }: { open: boolean; onClose: () => void; onInstall: () => void }) {
+  const { team, pending, online } = useStore();
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const go = (to: string) => {
+    onClose();
+    navigate(to);
+  };
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose} role="presentation">
+      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="menu-title" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <h2 id="menu-title">Menu</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close menu">
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+        {team && (
+          <div className="menu-team">
+            <div>
+              <div className="menu-team-label">Scout team</div>
+              <div className="menu-team-name">{team.name}</div>
+            </div>
+            <div className="menu-team-code">
+              <span className="menu-team-label">Code</span>
+              <strong>{team.join_code}</strong>
+            </div>
+          </div>
+        )}
+        <div className="menu-list">
+          <button type="button" className="menu-row" onClick={() => go('/team')}>
+            <Icon name="qr" size={22} />
+            <span>
+              <strong>Team &amp; join code</strong>
+              <small>Show the code and QR for teammates</small>
+            </span>
+            <Icon name="next" size={18} />
+          </button>
+          <button type="button" className="menu-row" onClick={() => go('/sync')}>
+            <Icon name="calendar" size={22} />
+            <span>
+              <strong>Sync event</strong>
+              <small>Pull the FTC match schedule for your team</small>
+            </span>
+            <Icon name="next" size={18} />
+          </button>
+          <button type="button" className="menu-row" onClick={() => go('/settings')}>
+            <Icon name="settings" size={22} />
+            <span>
+              <strong>FTC API settings</strong>
+              <small>Username and token, stored on this phone</small>
+            </span>
+            <Icon name="next" size={18} />
+          </button>
+          <button
+            type="button"
+            className="menu-row"
+            onClick={() => {
+              onClose();
+              onInstall();
+            }}
+          >
+            <Icon name="download" size={22} />
+            <span>
+              <strong>Install FirstPick</strong>
+              <small>Add it to your home screen</small>
+            </span>
+            <Icon name="next" size={18} />
+          </button>
+        </div>
+        <div className="menu-foot">
+          <span>{online ? 'Online' : 'Offline'}</span>
+          <span>·</span>
+          <span>{pending > 0 ? `${pending} waiting to sync` : 'All scouts synced'}</span>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -97,7 +197,7 @@ export function InstallSheet({ open, onClose }: { open: boolean; onClose: () => 
   const handleInstall = async () => {
     const outcome = await promptInstall();
     if (outcome === 'accepted') {
-      toast('Installing Hive Scout', 'ok');
+      toast('Installing FirstPick', 'ok');
       onClose();
     } else if (outcome === 'unavailable') {
       toast('Use your browser menu to install', 'info');
@@ -108,17 +208,17 @@ export function InstallSheet({ open, onClose }: { open: boolean; onClose: () => 
     <div className="sheet-backdrop" onClick={onClose} role="presentation">
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="install-title" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
-          <h2 id="install-title">Install Hive Scout</h2>
+          <h2 id="install-title">Install FirstPick</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <Icon name="close" size={20} />
           </button>
         </div>
         {installed ? (
-          <p className="sheet-text">Hive Scout is installed on this device. Open it from your home screen for fullscreen scouting.</p>
+          <p className="sheet-text">FirstPick is installed on this device. Open it from your home screen for fullscreen scouting.</p>
         ) : (
           <>
             <p className="sheet-text">
-              Add Hive Scout to your home screen. It opens fullscreen and works without signal. Scouts you save offline sync when you are back online.
+              Add FirstPick to your home screen. It opens fullscreen and works without signal. Scouts you save offline sync when you are back online.
             </p>
             {canPrompt && (
               <button type="button" className="btn btn-primary btn-block" onClick={() => void handleInstall()}>
@@ -141,13 +241,13 @@ export function InstallSheet({ open, onClose }: { open: boolean; onClose: () => 
               ) : (
                 <>
                   <li>
-                    <span className="step-n">1</span> Open the browser menu (<strong>⋮</strong> or the share icon in the address bar).
+                    <span className="step-n">1</span> Open the browser menu (<strong>⋮</strong>) or the install icon in the address bar.
                   </li>
                   <li>
                     <span className="step-n">2</span> Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
                   </li>
                   <li>
-                    <span className="step-n">3</span> Confirm <strong>Install</strong>. Hive Scout appears with the honeycomb icon.
+                    <span className="step-n">3</span> Confirm <strong>Install</strong>. FirstPick appears with the red-and-blue scorebug icon.
                   </li>
                 </>
               )}

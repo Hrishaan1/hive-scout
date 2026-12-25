@@ -12,13 +12,22 @@ export type IconName =
   | 'check'
   | 'back'
   | 'next'
+  | 'down'
   | 'close'
   | 'refresh'
   | 'plus'
   | 'cloud'
   | 'offline'
   | 'edit'
-  | 'share';
+  | 'menu'
+  | 'team'
+  | 'calendar'
+  | 'settings'
+  | 'copy'
+  | 'share'
+  | 'qr'
+  | 'warning'
+  | 'switch';
 
 const PATHS: Record<IconName, React.ReactNode> = {
   target: (
@@ -44,12 +53,13 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <path d="M12 3.5v11.5M7.5 10.5L12 15l4.5-4.5M4.5 20h15" />
     </>
   ),
-  check: <path d="M4.5 12.8l4.8 4.7L19.5 6.7" strokeWidth="2.6" />,
+  check: <path d="M4.5 12.8l4.8 4.7L19.5 6.7" strokeWidth="2.8" />,
   back: <path d="M14.5 5.5L8 12l6.5 6.5" strokeWidth="2.4" />,
   next: <path d="M9.5 5.5L16 12l-6.5 6.5" strokeWidth="2.4" />,
+  down: <path d="M5.5 9.5L12 16l6.5-6.5" strokeWidth="2.4" />,
   close: <path d="M6 6l12 12M18 6L6 18" strokeWidth="2.4" />,
   refresh: <path d="M20 12a8 8 0 10-2.6 5.9M20 5.5v5h-5" />,
-  plus: <path d="M12 5v14M5 12h14" strokeWidth="2.6" />,
+  plus: <path d="M12 5v14M5 12h14" strokeWidth="2.8" />,
   cloud: <path d="M7.5 18.5h9.7a4 4 0 00.9-7.9A6 6 0 006.6 9.2 4.7 4.7 0 007.5 18.5z" />,
   offline: (
     <>
@@ -58,11 +68,53 @@ const PATHS: Record<IconName, React.ReactNode> = {
     </>
   ),
   edit: <path d="M4 20h4l10.5-10.5a2.1 2.1 0 00-3-3L5 17v3zM13.5 7.5l3 3" />,
+  menu: <path d="M4 6.5h16M4 12h16M4 17.5h16" strokeWidth="2.6" />,
+  team: (
+    <>
+      <circle cx="9" cy="8.5" r="3.2" />
+      <path d="M3 20c0-3.2 2.7-5.5 6-5.5s6 2.3 6 5.5" />
+      <path d="M16 5.6a3.2 3.2 0 010 6M18 14.9c1.8.8 3 2.5 3 5.1" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="0" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </>
+  ),
+  settings: (
+    <>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="11" height="12" rx="0" />
+      <path d="M15.5 8.5V5.5h-11v11h3" />
+    </>
+  ),
   share: (
     <>
       <path d="M12 3.5v11M8 7.5L12 3.5l4 4M6 11.5v8.5h12v-8.5" />
     </>
   ),
+  qr: (
+    <>
+      <rect x="3.5" y="3.5" width="6.5" height="6.5" />
+      <rect x="14" y="3.5" width="6.5" height="6.5" />
+      <rect x="3.5" y="14" width="6.5" height="6.5" />
+      <path d="M14 14h3v3h-3zM20.5 14v.01M14 20.5h.01M20.5 17.5v3h-3" />
+    </>
+  ),
+  warning: (
+    <>
+      <path d="M12 3.5l9.5 16.5h-19z" />
+      <path d="M12 10v4.5M12 17.2v.01" strokeWidth="2.6" />
+    </>
+  ),
+  switch: <path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4" />,
 };
 
 export function Icon({ name, size = 24, className }: IconProps) {
@@ -75,8 +127,8 @@ export function Icon({ name, size = 24, className }: IconProps) {
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
       aria-hidden="true"
       focusable="false"
     >
@@ -85,23 +137,31 @@ export function Icon({ name, size = 24, className }: IconProps) {
   );
 }
 
+/** FirstPick mark: a scorebug tile split red and blue, F and P in cream, amber ticks. */
 export function BrandMark({ size = 36 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-      <defs>
-        <radialGradient id="bm-bg" cx="50%" cy="44%" r="70%">
-          <stop offset="0" stopColor="#6a3d0c" />
-          <stop offset=".55" stopColor="#1f160c" />
-          <stop offset="1" stopColor="#120d08" />
-        </radialGradient>
-        <linearGradient id="bm-honey" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffde74" />
-          <stop offset="1" stopColor="#f09e14" />
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="16" fill="url(#bm-bg)" />
-      <path d="M32 11l16.5 9.5v19L32 49 15.5 39.5v-19z" fill="url(#bm-honey)" />
-      <path d="M25 22h4.6v8h4.8v-8H39v20h-4.6v-7.6h-4.8V42H25z" fill="#1a1108" />
+      <rect width="64" height="64" rx="8" fill="#ffb400" />
+      <rect x="3" y="3" width="58" height="58" fill="#14120f" />
+      <rect x="6" y="6" width="26" height="40" fill="#e63329" />
+      <rect x="32" y="6" width="26" height="40" fill="#1f4fd8" />
+      <g fill="#fff9ec">
+        <rect x="12" y="14" width="5" height="32" />
+        <rect x="12" y="14" width="15" height="5" />
+        <rect x="12" y="24" width="11" height="5" />
+        <rect x="38" y="14" width="5" height="32" />
+        <rect x="38" y="14" width="15" height="5" />
+        <rect x="38" y="24" width="10" height="5" />
+        <rect x="48" y="14" width="5" height="15" />
+      </g>
+      <rect x="6" y="46" width="52" height="12" fill="#14120f" />
+      <g fill="#ffb400">
+        <rect x="10" y="50" width="6" height="4" />
+        <rect x="20" y="50" width="6" height="4" />
+        <rect x="30" y="50" width="6" height="4" />
+        <rect x="40" y="50" width="6" height="4" />
+        <rect x="50" y="50" width="4" height="4" />
+      </g>
     </svg>
   );
 }

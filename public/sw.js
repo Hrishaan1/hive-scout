@@ -1,5 +1,5 @@
 /* FirstPick service worker: app-shell precache + runtime cache. API calls never get cached here. */
-const VERSION = 'firstpick-v2';
+const VERSION = 'firstpick-v3';
 const SHELL = [
   '/',
   '/index.html',

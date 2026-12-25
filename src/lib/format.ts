@@ -56,8 +56,24 @@ export function fmtPts(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
-export function entryFor(entries: EntryRow[], matchId: string, team: number): EntryRow | undefined {
-  return entries.find((e) => e.match_id === matchId && e.team_number === team);
+export function entryFor(entries: EntryRow[], matchId: string, team: number, scoutId?: string): EntryRow | undefined {
+  return entries.find(
+    (e) => e.match_id === matchId && e.team_number === team && (scoutId === undefined || e.scout_id === scoutId)
+  );
+}
+
+/** Short initials for a scout name, e.g. "Anna Reed" -> "AR". */
+export function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '??';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+/** Who scouted this entry, with the squad label when there is one. */
+export function scoutLine(entry: EntryRow): string {
+  const name = entry.scout_name.trim() || 'Unnamed scout';
+  return entry.squad_name.trim() ? `${name} · ${entry.squad_name.trim()}` : name;
 }
 
 /** Font-size class for a team number inside a fixed-size tag. */

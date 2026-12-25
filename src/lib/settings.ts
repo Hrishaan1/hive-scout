@@ -1,28 +1,5 @@
-import type { FtcCredentials } from './ftc';
-
-const CREDS_KEY = 'firstpick_ftc_creds_v1';
 const NAME_KEY = 'firstpick_name_v1';
-
-export function readCreds(): FtcCredentials | null {
-  try {
-    const raw = localStorage.getItem(CREDS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<FtcCredentials>;
-    if (!parsed.username || !parsed.token) return null;
-    return { username: parsed.username, token: parsed.token };
-  } catch {
-    return null;
-  }
-}
-
-export function writeCreds(creds: FtcCredentials | null) {
-  try {
-    if (creds) localStorage.setItem(CREDS_KEY, JSON.stringify(creds));
-    else localStorage.removeItem(CREDS_KEY);
-  } catch {
-    /* ignore */
-  }
-}
+const SCOUT_ID_KEY = 'firstpick_scout_id_v1';
 
 export function readScoutName(): string {
   try {
@@ -37,5 +14,21 @@ export function writeScoutName(name: string) {
     localStorage.setItem(NAME_KEY, name);
   } catch {
     /* ignore */
+  }
+}
+
+/** Random per-device id so each scout keeps their own entry per robot per match. */
+export function getScoutId(): string {
+  try {
+    const existing = localStorage.getItem(SCOUT_ID_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const fresh =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(SCOUT_ID_KEY, fresh);
+    return fresh;
+  } catch {
+    return 's-anon';
   }
 }

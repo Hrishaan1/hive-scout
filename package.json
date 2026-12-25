@@ -1,7 +1,7 @@
 {
   "name": "firstpick",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "description": "FirstPick — mobile-first PWA for live BIOBUZZ match scouting by FTC team 28874 ThermoDynamics.",
   "scripts": {

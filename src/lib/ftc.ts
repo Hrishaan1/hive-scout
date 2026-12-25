@@ -1,13 +1,11 @@
 // FTC Events API client (https://ftc-api.firstinspires.org/v2.0).
-// Credentials are typed by the user on the device and stay in localStorage only.
+// Every request goes through the same-origin proxy at /api/ftc (api/ftc.js on
+// Vercel, a Vite middleware locally). The proxy uses the site's shared FTC API
+// username and token from server environment variables (FTC_API_USERNAME and
+// FTC_API_TOKEN), so no phone needs its own credentials.
 import type { ScheduleMatch, ScheduleTeam } from './db';
 
 export const FTC_API_BASE = 'https://ftc-api.firstinspires.org/v2.0';
-
-export interface FtcCredentials {
-  username: string;
-  token: string;
-}
 
 export class FtcApiError extends Error {
   status: number;
@@ -18,23 +16,7 @@ export class FtcApiError extends Error {
   }
 }
 
-function authHeader(creds: FtcCredentials): string {
-  const bytes = new TextEncoder().encode(`${creds.username}:${creds.token}`);
-  let binary = '';
-  bytes.forEach((b) => {
-    binary += String.fromCharCode(b);
-  });
-  return `Basic ${btoa(binary)}`;
-}
-
-// The FTC API does not allow cross-origin browser calls, so every request goes
-// through the same-origin proxy at /api/ftc (api/ftc.js on Vercel, a Vite
-// middleware locally). The credentials still leave the device only in the
-// Authorization header of that request; the proxy stores nothing.
-async function ftcGet<T>(path: string, creds: FtcCredentials, eventCode = ''): Promise<T> {
-  if (!creds.username.trim() || !creds.token.trim()) {
-    throw new FtcApiError('Add your FTC API username and token first.', 0);
-  }
+async function ftcGet<T>(path: string, eventCode = ''): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25000);
   const proxyUrl = `/api/ftc?path=${encodeURIComponent(path)}${eventCode ? `&eventCode=${encodeURIComponent(eventCode)}` : ''}`;
@@ -42,10 +24,7 @@ async function ftcGet<T>(path: string, creds: FtcCredentials, eventCode = ''): P
   try {
     res = await fetch(proxyUrl, {
       signal: controller.signal,
-      headers: {
-        Authorization: authHeader(creds),
-        Accept: 'application/json',
-      },
+      headers: { Accept: 'application/json' },
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
@@ -55,8 +34,20 @@ async function ftcGet<T>(path: string, creds: FtcCredentials, eventCode = ''): P
   } finally {
     clearTimeout(timer);
   }
+
+  const text = await res.text();
+
+  if (res.status === 503) {
+    throw new FtcApiError(
+      'Event sync is not set up on the server yet. The site owner must add FTC_API_USERNAME and FTC_API_TOKEN in Vercel.',
+      503
+    );
+  }
   if (res.status === 401 || res.status === 403) {
-    throw new FtcApiError('The FTC API rejected these credentials. Check your username and token in Settings.', res.status);
+    throw new FtcApiError(
+      'The FTC API rejected the server credentials. The site owner must check FTC_API_USERNAME and FTC_API_TOKEN in Vercel.',
+      res.status
+    );
   }
   if (res.status === 404) {
     throw new FtcApiError('The FTC API found nothing for that season and event code.', 404);
@@ -65,10 +56,18 @@ async function ftcGet<T>(path: string, creds: FtcCredentials, eventCode = ''): P
     throw new FtcApiError('Could not reach the FTC API. Check your signal and try again.', 502);
   }
   if (!res.ok) {
-    throw new FtcApiError(`The FTC API returned an error (${res.status}). Try again.`, res.status);
+    let message = `The FTC API returned an error (${res.status}). Try again.`;
+    try {
+      const parsed = JSON.parse(text) as { error?: string; message?: string };
+      if (parsed.error) message = parsed.error;
+      else if (parsed.message) message = parsed.message;
+    } catch {
+      /* keep default message */
+    }
+    throw new FtcApiError(message, res.status);
   }
   try {
-    return (await res.json()) as T;
+    return JSON.parse(text) as T;
   } catch {
     throw new FtcApiError('The FTC API sent a reply FirstPick could not read. Try again.', 502);
   }
@@ -106,8 +105,8 @@ export interface FtcEventInfo {
   dates: string;
 }
 
-export async function fetchEvents(season: number, creds: FtcCredentials): Promise<FtcEventInfo[]> {
-  const data = await ftcGet<ApiEventsResponse>(`/${season}/events`, creds);
+export async function fetchEvents(season: number): Promise<FtcEventInfo[]> {
+  const data = await ftcGet<ApiEventsResponse>(`/${season}/events`);
   const events = data.events ?? [];
   return events
     .map((e) => ({
@@ -136,20 +135,20 @@ export interface FtcEventSync {
   teams: ScheduleTeam[];
 }
 
-export async function syncFtcEvent(season: number, eventCodeRaw: string, creds: FtcCredentials): Promise<FtcEventSync> {
+export async function syncFtcEvent(season: number, eventCodeRaw: string): Promise<FtcEventSync> {
   const eventCode = eventCodeRaw.trim().toUpperCase();
   if (!/^[A-Z0-9]{2,16}$/.test(eventCode)) {
     throw new FtcApiError('Enter an event code, for example USMOKC or a code from the event list.', 400);
   }
-  const eventsRes = await ftcGet<ApiEventsResponse>(`/${season}/events`, creds, eventCode);
+  const eventsRes = await ftcGet<ApiEventsResponse>(`/${season}/events`, eventCode);
   const event = (eventsRes.events ?? []).find((e) => e.eventCode.toUpperCase() === eventCode) ?? eventsRes.events?.[0];
   if (!event) {
     throw new FtcApiError(`No event with code ${eventCode} was found for the ${season} season.`, 404);
   }
 
   const [matchesRes, teamsRes] = await Promise.all([
-    ftcGet<ApiMatchesResponse>(`/${season}/matches/${encodeURIComponent(eventCode)}`, creds),
-    ftcGet<ApiTeamsResponse>(`/${season}/teams`, creds, eventCode),
+    ftcGet<ApiMatchesResponse>(`/${season}/matches/${encodeURIComponent(eventCode)}`),
+    ftcGet<ApiTeamsResponse>(`/${season}/teams`, eventCode),
   ]);
 
   const matches: ScheduleMatch[] = (matchesRes.matches ?? [])

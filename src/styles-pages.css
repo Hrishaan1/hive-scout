@@ -1292,3 +1292,45 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Shared event board (squads as labels) ---------- */
+
+.event-pick {
+  margin-bottom: 2px;
+}
+
+.team-strip-solo {
+  box-shadow: 4px 4px 0 var(--blue);
+}
+
+.onboard-browse {
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.onboard-browse-hint {
+  text-align: center;
+}
+
+.entry-block {
+  display: grid;
+  gap: 10px;
+  border-top: 2px solid var(--ink);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.entry-block .tr-foot {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tr-scout {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.entry-add {
+  margin-top: 12px;
+}

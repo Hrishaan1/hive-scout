@@ -9,24 +9,29 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  createTeam,
+  createSquad,
   fetchAll,
-  joinTeamByCode,
+  joinSquadByCode,
   upsertEntry,
   upsertEventSync,
   upsertMatch,
   type EntryRow,
   type EventSyncRow,
   type MatchRow,
-  type TeamRow,
+  type SquadRow,
 } from './db';
 import { toast } from './toast';
 
-const TEAM_KEY = 'firstpick_team_v1';
+const SQUAD_KEY = 'firstpick_squad_v1';
+const CURRENT_EVENT_KEY = 'firstpick_event_v3';
 
+interface PendingOp<T> {
+  payload: T;
+  queued_at: number;
+}
 interface Outbox {
-  matches: Record<string, { payload: MatchRow; queued_at: number }>;
-  entries: Record<string, { payload: EntryRow; queued_at: number }>;
+  matches: Record<string, PendingOp<MatchRow>>;
+  entries: Record<string, PendingOp<EntryRow>>;
 }
 interface ServerData {
   matches: MatchRow[];
@@ -34,10 +39,10 @@ interface ServerData {
   events: EventSyncRow[];
 }
 
-export const entryKey = (matchId: string, team: number) => `${matchId}:${team}`;
+export const entryKey = (matchId: string, team: number, scoutId: string) => `${matchId}:${team}:${scoutId}`;
 
-const cacheKey = (teamId: string) => `firstpick_cache_v2_${teamId}`;
-const outboxKey = (teamId: string) => `firstpick_outbox_v2_${teamId}`;
+const CACHE_KEY = 'firstpick_cache_v3';
+const OUTBOX_KEY = 'firstpick_outbox_v3';
 
 function emptyData(): ServerData {
   return { matches: [], entries: [], events: [] };
@@ -46,15 +51,15 @@ function emptyOutbox(): Outbox {
   return { matches: {}, entries: {} };
 }
 
-function readTeam(): TeamRow | null {
+function readSquad(): SquadRow | null {
   try {
-    const raw = localStorage.getItem(TEAM_KEY);
+    const raw = localStorage.getItem(SQUAD_KEY);
     if (!raw) return null;
-    const t = JSON.parse(raw) as Partial<TeamRow>;
+    const t = JSON.parse(raw) as Partial<SquadRow>;
     if (!t || typeof t.id !== 'string' || typeof t.join_code !== 'string') return null;
     return {
       id: t.id,
-      name: t.name ?? 'Scout team',
+      name: t.name ?? 'Squad',
       ftc_number: Number(t.ftc_number) || 0,
       join_code: String(t.join_code).toUpperCase(),
       created_at: t.created_at ?? '',
@@ -64,18 +69,35 @@ function readTeam(): TeamRow | null {
   }
 }
 
-function storeTeam(team: TeamRow | null) {
+function storeSquad(squad: SquadRow | null) {
   try {
-    if (team) localStorage.setItem(TEAM_KEY, JSON.stringify(team));
-    else localStorage.removeItem(TEAM_KEY);
+    if (squad) localStorage.setItem(SQUAD_KEY, JSON.stringify(squad));
+    else localStorage.removeItem(SQUAD_KEY);
   } catch {
     /* ignore */
   }
 }
 
-function readOutbox(teamId: string): Outbox {
+function readCurrentEvent(): string {
   try {
-    const raw = localStorage.getItem(outboxKey(teamId));
+    return localStorage.getItem(CURRENT_EVENT_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function storeCurrentEvent(key: string) {
+  try {
+    if (key) localStorage.setItem(CURRENT_EVENT_KEY, key);
+    else localStorage.removeItem(CURRENT_EVENT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+function readOutbox(): Outbox {
+  try {
+    const raw = localStorage.getItem(OUTBOX_KEY);
     if (!raw) return emptyOutbox();
     const parsed = JSON.parse(raw) as Partial<Outbox>;
     return { matches: parsed.matches ?? {}, entries: parsed.entries ?? {} };
@@ -84,9 +106,9 @@ function readOutbox(teamId: string): Outbox {
   }
 }
 
-function writeOutbox(teamId: string, ob: Outbox) {
+function writeOutbox(ob: Outbox) {
   try {
-    localStorage.setItem(outboxKey(teamId), JSON.stringify(ob));
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(ob));
   } catch {
     /* storage full or blocked: the in-memory state still holds the data */
   }
@@ -96,9 +118,9 @@ function countOutbox(ob: Outbox): number {
   return Object.keys(ob.matches).length + Object.keys(ob.entries).length;
 }
 
-function readCache(teamId: string): ServerData {
+function readCache(): ServerData {
   try {
-    const raw = localStorage.getItem(cacheKey(teamId));
+    const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return emptyData();
     const parsed = JSON.parse(raw) as Partial<ServerData>;
     return { matches: parsed.matches ?? [], entries: parsed.entries ?? [], events: parsed.events ?? [] };
@@ -107,9 +129,9 @@ function readCache(teamId: string): ServerData {
   }
 }
 
-function writeCache(teamId: string, data: ServerData) {
+function writeCache(data: ServerData) {
   try {
-    localStorage.setItem(cacheKey(teamId), JSON.stringify(data));
+    localStorage.setItem(CACHE_KEY, JSON.stringify(data));
   } catch {
     /* ignore quota errors */
   }
@@ -120,8 +142,8 @@ function merge(server: ServerData, ob: Outbox): ServerData {
   for (const m of server.matches) matchMap.set(m.id, m);
   for (const op of Object.values(ob.matches)) matchMap.set(op.payload.id, op.payload);
   const entryMap = new Map<string, EntryRow>();
-  for (const e of server.entries) entryMap.set(entryKey(e.match_id, e.team_number), e);
-  for (const op of Object.values(ob.entries)) entryMap.set(entryKey(op.payload.match_id, op.payload.team_number), op.payload);
+  for (const e of server.entries) entryMap.set(entryKey(e.match_id, e.team_number, e.scout_id), e);
+  for (const op of Object.values(ob.entries)) entryMap.set(entryKey(op.payload.match_id, op.payload.team_number, op.payload.scout_id), op.payload);
   return {
     matches: [...matchMap.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)),
     entries: [...entryMap.values()],
@@ -131,7 +153,7 @@ function merge(server: ServerData, ob: Outbox): ServerData {
 
 interface StoreValue {
   ready: boolean;
-  team: TeamRow | null;
+  squad: SquadRow | null;
   matches: MatchRow[];
   entries: EntryRow[];
   events: EventSyncRow[];
@@ -139,65 +161,56 @@ interface StoreValue {
   syncing: boolean;
   pending: number;
   syncError: string | null;
+  currentEventKey: string;
+  setCurrentEventKey: (key: string) => void;
   refresh: () => Promise<void>;
   syncNow: () => void;
   saveMatch: (m: MatchRow) => void;
   saveEntry: (e: EntryRow) => void;
   saveEventSync: (row: Omit<EventSyncRow, 'id'>) => Promise<EventSyncRow>;
-  createNewTeam: (name: string, ftcNumber: number) => Promise<TeamRow>;
-  joinExistingTeam: (code: string) => Promise<TeamRow | null>;
-  leaveTeam: () => void;
+  createNewSquad: (name: string, ftcNumber: string) => Promise<SquadRow>;
+  joinExistingSquad: (code: string) => Promise<SquadRow | null>;
+  leaveSquad: () => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-function initialView(team: TeamRow | null): ServerData {
-  if (!team) return emptyData();
-  return merge(readCache(team.id), readOutbox(team.id));
+function initialView(): ServerData {
+  return merge(readCache(), readOutbox());
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const initialTeam = useRef<TeamRow | null>(readTeam()).current;
-  const [team, setTeam] = useState<TeamRow | null>(initialTeam);
-  const [view, setView] = useState<ServerData>(() => initialView(initialTeam));
+  const initialSquad = useRef<SquadRow | null>(readSquad()).current;
+  const [squad, setSquad] = useState<SquadRow | null>(initialSquad);
+  const [view, setView] = useState<ServerData>(() => initialView());
   const [ready, setReady] = useState(false);
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
-  const [pending, setPending] = useState(() => (initialTeam ? countOutbox(readOutbox(initialTeam.id)) : 0));
+  const [pending, setPending] = useState(() => countOutbox(readOutbox()));
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [currentEventKey, setCurrentEventKeyState] = useState(() => readCurrentEvent());
 
-  const teamRef = useRef<TeamRow | null>(initialTeam);
-  const serverRef = useRef<ServerData>(initialTeam ? readCache(initialTeam.id) : emptyData());
+  const serverRef = useRef<ServerData>(readCache());
   const syncingRef = useRef(false);
   const queuedRef = useRef(false);
   const syncRef = useRef<() => Promise<void>>(async () => {});
 
   const publish = useCallback((server?: ServerData) => {
-    const t = teamRef.current;
     if (server) serverRef.current = server;
-    if (!t) {
-      setView(emptyData());
-      setPending(0);
-      setReady(true);
-      return;
-    }
-    writeCache(t.id, serverRef.current);
-    const ob = readOutbox(t.id);
+    writeCache(serverRef.current);
+    const ob = readOutbox();
     setPending(countOutbox(ob));
     setView(merge(serverRef.current, ob));
     setReady(true);
   }, []);
 
   const refresh = useCallback(async () => {
-    const t = teamRef.current;
-    if (!t) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setOnline(false);
       return;
     }
     try {
-      const data = await fetchAll(t.id);
-      if (teamRef.current?.id !== t.id) return;
+      const data = await fetchAll();
       publish(data);
       setSyncError(null);
     } catch (err) {
@@ -206,8 +219,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [publish]);
 
   const runSync = useCallback(async () => {
-    const t = teamRef.current;
-    if (!t) return;
     if (syncingRef.current) {
       queuedRef.current = true;
       return;
@@ -221,32 +232,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let sentAny = false;
     try {
       // Matches first so entries always have a parent row (foreign key).
-      const first = readOutbox(t.id);
+      const first = readOutbox();
       const matchOps = Object.values(first.matches).sort((a, b) => a.queued_at - b.queued_at);
       for (const op of matchOps) {
         await upsertMatch(op.payload);
-        const ob = readOutbox(t.id);
+        const ob = readOutbox();
         delete ob.matches[op.payload.id];
-        writeOutbox(t.id, ob);
+        writeOutbox(ob);
         setPending(countOutbox(ob));
         sentAny = true;
       }
-      const ob2 = readOutbox(t.id);
+      const ob2 = readOutbox();
       const entryOps = Object.values(ob2.entries).sort((a, b) => a.queued_at - b.queued_at);
       for (const op of entryOps) {
         await upsertEntry(op.payload);
-        const ob = readOutbox(t.id);
-        delete ob.entries[entryKey(op.payload.match_id, op.payload.team_number)];
-        writeOutbox(t.id, ob);
+        const ob = readOutbox();
+        delete ob.entries[entryKey(op.payload.match_id, op.payload.team_number, op.payload.scout_id)];
+        writeOutbox(ob);
         setPending(countOutbox(ob));
         sentAny = true;
       }
-      const data = await fetchAll(t.id);
-      if (teamRef.current?.id === t.id) {
-        publish(data);
-        setSyncError(null);
-      }
-      if (sentAny) toast('Synced to your team', 'ok');
+      const data = await fetchAll();
+      publish(data);
+      setSyncError(null);
+      if (sentAny) toast('Synced to the event board', 'ok');
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Sync failed');
       if (typeof navigator !== 'undefined') setOnline(navigator.onLine);
@@ -266,12 +275,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   syncRef.current = runSync;
 
   const syncNow = useCallback(() => {
-    if (!teamRef.current) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setOnline(false);
       return;
     }
-    if (countOutbox(readOutbox(teamRef.current.id)) > 0) {
+    if (countOutbox(readOutbox()) > 0) {
       void syncRef.current();
     } else {
       void refresh();
@@ -285,11 +293,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const saveMatch = useCallback(
     (m: MatchRow) => {
-      const t = teamRef.current;
-      if (!t) return;
-      const ob = readOutbox(t.id);
+      const ob = readOutbox();
       ob.matches[m.id] = { payload: m, queued_at: Date.now() };
-      writeOutbox(t.id, ob);
+      writeOutbox(ob);
       enqueueAndSync();
     },
     [enqueueAndSync]
@@ -297,11 +303,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const saveEntry = useCallback(
     (e: EntryRow) => {
-      const t = teamRef.current;
-      if (!t) return;
-      const ob = readOutbox(t.id);
-      ob.entries[entryKey(e.match_id, e.team_number)] = { payload: e, queued_at: Date.now() };
-      writeOutbox(t.id, ob);
+      const ob = readOutbox();
+      ob.entries[entryKey(e.match_id, e.team_number, e.scout_id)] = { payload: e, queued_at: Date.now() };
+      writeOutbox(ob);
       enqueueAndSync();
     },
     [enqueueAndSync]
@@ -310,66 +314,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const saveEventSync = useCallback(
     async (row: Omit<EventSyncRow, 'id'>): Promise<EventSyncRow> => {
       const saved = await upsertEventSync(row);
-      // Refresh everything so the new schedule is in the shared team view and on this phone.
+      // Refresh so the new schedule is in the shared view and cached on this phone.
       await refresh();
       return saved;
     },
     [refresh]
   );
 
-  const activateTeam = useCallback((t: TeamRow) => {
-    storeTeam(t);
-    teamRef.current = t;
-    serverRef.current = readCache(t.id);
-    syncingRef.current = false;
-    queuedRef.current = false;
-    setSyncing(false);
-    setSyncError(null);
-    setTeam(t);
-    setReady(true);
-    publish();
-    window.setTimeout(() => {
-      void syncRef.current();
-    }, 30);
-  }, [publish]);
+  const setCurrentEventKey = useCallback((key: string) => {
+    storeCurrentEvent(key);
+    setCurrentEventKeyState(key);
+  }, []);
 
-  const createNewTeam = useCallback(
-    async (name: string, ftcNumber: number): Promise<TeamRow> => {
-      const row = await createTeam(name.trim(), ftcNumber);
-      activateTeam(row);
+  const activateSquad = useCallback((s: SquadRow) => {
+    storeSquad(s);
+    setSquad(s);
+  }, []);
+
+  const createNewSquad = useCallback(
+    async (name: string, ftcNumber: string): Promise<SquadRow> => {
+      const row = await createSquad(name.trim(), ftcNumber.trim());
+      activateSquad(row);
       return row;
     },
-    [activateTeam]
+    [activateSquad]
   );
 
-  const joinExistingTeam = useCallback(
-    async (code: string): Promise<TeamRow | null> => {
-      const row = await joinTeamByCode(code);
+  const joinExistingSquad = useCallback(
+    async (code: string): Promise<SquadRow | null> => {
+      const row = await joinSquadByCode(code);
       if (!row) return null;
-      activateTeam(row);
+      activateSquad(row);
       return row;
     },
-    [activateTeam]
+    [activateSquad]
   );
 
-  const leaveTeam = useCallback(() => {
-    storeTeam(null);
-    teamRef.current = null;
-    serverRef.current = emptyData();
-    setTeam(null);
-    setView(emptyData());
-    setPending(0);
-    setSyncError(null);
-    setReady(true);
+  const leaveSquad = useCallback(() => {
+    storeSquad(null);
+    setSquad(null);
   }, []);
 
   useEffect(() => {
-    if (teamRef.current) {
-      publish();
-      syncNow();
-    } else {
-      setReady(true);
-    }
+    publish();
+    syncNow();
     const onOnline = () => {
       setOnline(true);
       syncNow();
@@ -395,7 +383,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value = useMemo<StoreValue>(
     () => ({
       ready,
-      team,
+      squad,
       matches: view.matches,
       entries: view.entries,
       events: view.events,
@@ -403,31 +391,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       syncing,
       pending,
       syncError,
+      currentEventKey,
+      setCurrentEventKey,
       refresh,
       syncNow,
       saveMatch,
       saveEntry,
       saveEventSync,
-      createNewTeam,
-      joinExistingTeam,
-      leaveTeam,
+      createNewSquad,
+      joinExistingSquad,
+      leaveSquad,
     }),
     [
       ready,
-      team,
+      squad,
       view,
       online,
       syncing,
       pending,
       syncError,
+      currentEventKey,
+      setCurrentEventKey,
       refresh,
       syncNow,
       saveMatch,
       saveEntry,
       saveEventSync,
-      createNewTeam,
-      joinExistingTeam,
-      leaveTeam,
+      createNewSquad,
+      joinExistingSquad,
+      leaveSquad,
     ]
   );
 

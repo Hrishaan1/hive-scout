@@ -3,6 +3,7 @@ import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { Link } from '../lib/router';
 import { fmtPts, teamNickname } from '../lib/format';
+import { entryEventKey, eventNameOf, listEvents, matchEventKey } from '../lib/events';
 import { computeRankings, sortRankings, type SortMode } from '../lib/scoring';
 import { useStore } from '../lib/store';
 
@@ -13,22 +14,50 @@ const MODES: { key: SortMode; label: string }[] = [
 ];
 
 export default function RankingsPage() {
-  const { team, entries, matches, syncing, online, syncError, syncNow } = useStore();
+  const { entries, matches, events, syncing, online, syncError, syncNow, currentEventKey, setCurrentEventKey } = useStore();
   const [mode, setMode] = useState<SortMode>('avg');
 
-  const stats = useMemo(() => sortRankings(computeRankings(entries), mode), [entries, mode]);
+  const eventList = useMemo(() => listEvents(events, matches), [events, matches]);
+  const activeEvent = eventList.find((e) => e.key === currentEventKey) ?? eventList[0] ?? null;
+
+  const eventEntries = useMemo(
+    () => (activeEvent ? entries.filter((e) => entryEventKey(e) === activeEvent.key) : []),
+    [entries, activeEvent]
+  );
+  const eventMatchCount = useMemo(
+    () => (activeEvent ? matches.filter((m) => matchEventKey(m) === activeEvent.key).length : 0),
+    [matches, activeEvent]
+  );
+  const stats = useMemo(() => sortRankings(computeRankings(eventEntries), mode), [eventEntries, mode]);
 
   return (
     <div className="page">
       <header className="page-head">
-        <span className="kicker">{team ? `${team.name.toUpperCase()} · BOARD` : 'BOARD'}</span>
+        <span className="kicker">SHARED EVENT BOARD</span>
         <h1 className="page-title">RANKINGS</h1>
         <p className="page-sub">
-          {stats.length === 0
-            ? 'The board fills in as soon as your team scouts robots.'
-            : `${stats.length} robot${stats.length === 1 ? '' : 's'} from ${entries.length} scout${entries.length === 1 ? '' : 's'} across ${matches.length} match${matches.length === 1 ? '' : 'es'}.`}
+          {!activeEvent
+            ? 'Rankings fill in as soon as anyone scouts robots at an event.'
+            : stats.length === 0
+              ? `No rankings yet for ${eventNameOf(activeEvent)}. Scout a robot and it shows up here for everyone at the event.`
+              : `${eventNameOf(activeEvent)} · ${stats.length} robot${stats.length === 1 ? '' : 's'} from ${eventEntries.length} scout${eventEntries.length === 1 ? '' : 's'} across ${eventMatchCount} match${eventMatchCount === 1 ? '' : 'es'}, from every scout at the event.`}
         </p>
       </header>
+
+      {eventList.length > 0 && (
+        <label className="field event-pick">
+          <span className="field-label">Event</span>
+          <select value={activeEvent?.key ?? ''} onChange={(e) => setCurrentEventKey(e.target.value)}>
+            {eventList.map((ev) => (
+              <option key={ev.key} value={ev.key}>
+                {ev.name}
+                {ev.code ? ` · ${ev.code}` : ''}
+                {ev.season ? ` · ${ev.season}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {stats.length > 0 && (
         <div className="rank-toolbar">
@@ -63,11 +92,21 @@ export default function RankingsPage() {
           <BlockTag tone="amber" size="lg">
             #1
           </BlockTag>
-          <h2>No rankings yet</h2>
-          <p>Scout a robot and its average points, consistency and match count show up here for everyone on your team.</p>
-          <Link to="/" className="btn btn-primary">
-            <Icon name="target" size={18} /> Start scouting
-          </Link>
+          <h2>{activeEvent ? 'No rankings yet' : 'No event yet'}</h2>
+          <p>
+            {activeEvent
+              ? 'Scout a robot and its average points, consistency and match count show up here for everyone at the event.'
+              : 'Sync an FTC event or add a match by hand. Every scout at that event shares one rankings table.'}
+          </p>
+          {activeEvent ? (
+            <Link to="/" className="btn btn-primary">
+              <Icon name="target" size={18} /> Start scouting
+            </Link>
+          ) : (
+            <Link to="/sync" className="btn btn-primary">
+              <Icon name="calendar" size={18} /> Sync an event
+            </Link>
+          )}
         </div>
       ) : (
         <div className="rank-list">
@@ -107,7 +146,7 @@ export default function RankingsPage() {
                     </div>
                   </div>
                   <div className="rank-stat">
-                    <span className="rs-label">MATCHES</span>
+                    <span className="rs-label">SCOUTS</span>
                     <span className="rs-val">{s.matches}</span>
                   </div>
                   <div className="rank-stat">
@@ -122,7 +161,7 @@ export default function RankingsPage() {
       )}
 
       <p className="detail-note">
-        Consistency compares each robot to itself: 100% means every scouted match scored the same. A robot needs at least two scouted matches to get a score.
+        Built from every scout sent for this event, by anyone. Consistency compares each robot to itself: 100% means every scouted match scored the same. A robot needs at least two scouts to get a score. Scouts = number of scout entries for that robot.
       </p>
     </div>
   );

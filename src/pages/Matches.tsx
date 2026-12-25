@@ -1,24 +1,50 @@
+import { useMemo } from 'react';
 import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { Link } from '../lib/router';
 import { matchTitle, relativeTime, shortDate } from '../lib/format';
+import { eventNameOf, listEvents, matchEventKey } from '../lib/events';
 import { useStore } from '../lib/store';
 import { scoreEntry } from '../lib/scoring';
 
 export default function MatchesPage() {
-  const { team, matches, entries, ready, online, syncError } = useStore();
+  const { matches, entries, ready, online, syncError, events, currentEventKey, setCurrentEventKey } = useStore();
+
+  const eventList = useMemo(() => listEvents(events, matches), [events, matches]);
+  const activeEvent = eventList.find((e) => e.key === currentEventKey) ?? eventList[0] ?? null;
+  const eventMatches = useMemo(
+    () => (activeEvent ? matches.filter((m) => matchEventKey(m) === activeEvent.key) : []),
+    [matches, activeEvent]
+  );
 
   return (
     <div className="page">
       <header className="page-head">
-        <span className="kicker">{team ? `${team.name.toUpperCase()} · SCOUT LOG` : 'SCOUT LOG'}</span>
+        <span className="kicker">SHARED MATCH LOG</span>
         <h1 className="page-title">MATCHES</h1>
         <p className="page-sub">
-          {matches.length === 0
-            ? 'Every match your team scouts lands here. Tap one to see all four robots.'
-            : `${matches.length} match${matches.length === 1 ? '' : 'es'} scouted by your team. Tap one to open the full scorecard.`}
+          {!activeEvent
+            ? 'Every match anyone scouts lands here, one event at a time.'
+            : eventMatches.length === 0
+              ? `No matches scouted yet for ${eventNameOf(activeEvent)}. Set up the first one on the Scout tab.`
+              : `${eventMatches.length} match${eventMatches.length === 1 ? '' : 'es'} for ${eventNameOf(activeEvent)}, from every scout at the event. Tap one to open the full scorecard.`}
         </p>
       </header>
+
+      {eventList.length > 0 && (
+        <label className="field event-pick">
+          <span className="field-label">Event</span>
+          <select value={activeEvent?.key ?? ''} onChange={(e) => setCurrentEventKey(e.target.value)}>
+            {eventList.map((ev) => (
+              <option key={ev.key} value={ev.key}>
+                {ev.name}
+                {ev.code ? ` · ${ev.code}` : ''}
+                {ev.season ? ` · ${ev.season}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {syncError && online && (
         <div className="banner banner-error" role="status">
@@ -27,7 +53,7 @@ export default function MatchesPage() {
         </div>
       )}
 
-      {matches.length === 0 ? (
+      {eventMatches.length === 0 ? (
         <div className="panel state-card">
           <BlockTag tone="amber" size="lg">
             Q0
@@ -35,7 +61,11 @@ export default function MatchesPage() {
           <h2>{ready ? 'No matches yet' : 'Loading matches…'}</h2>
           {ready && (
             <>
-              <p>Set up the first match on the Scout tab. Sync your event or type the four team numbers by hand.</p>
+              <p>
+                {activeEvent
+                  ? 'Set up the first match for this event on the Scout tab. Sync the event schedule or type the four team numbers by hand.'
+                  : 'Sync an FTC event or set up a match by hand. Everyone at the event then shares the same match list.'}
+              </p>
               <Link to="/" className="btn btn-primary">
                 <Icon name="target" size={18} /> Set up a match
               </Link>
@@ -44,8 +74,9 @@ export default function MatchesPage() {
         </div>
       ) : (
         <div className="match-list">
-          {matches.map((m) => {
+          {eventMatches.map((m) => {
             const matchEntries = entries.filter((e) => e.match_id === m.id);
+            const robotCount = new Set(matchEntries.map((e) => e.team_number)).size;
             const avg = matchEntries.length
               ? Math.round(matchEntries.reduce((sum, e) => sum + scoreEntry(e).total, 0) / matchEntries.length)
               : null;
@@ -67,7 +98,9 @@ export default function MatchesPage() {
                     <TeamTag team={m.blue_2} tone="blue" size={40} />
                   </div>
                   <div className="match-card-stats">
-                    <span className="stamp">{matchEntries.length}/4 scouted</span>
+                    <span className="stamp">
+                      {robotCount}/4 scouted{matchEntries.length > robotCount ? ` · ${matchEntries.length} scouts` : ''}
+                    </span>
                     {avg !== null && (
                       <span className="match-avg">
                         <strong>{avg}</strong> AVG PTS

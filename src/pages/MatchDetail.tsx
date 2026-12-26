@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { Link, goBack } from '../lib/router';
-import { initialsOf, matchTitle, relativeTime, scoutLine, shortDate, teamNickname } from '../lib/format';
+import { initialsOf, matchTitle, relativeTime, scoutLine, shortDate } from '../lib/format';
 import { getScoutId } from '../lib/settings';
 import { scoreEntry } from '../lib/scoring';
 import { useStore } from '../lib/store';
@@ -14,7 +14,6 @@ function TeamCard({ match, team, alliance, myScoutId }: { match: MatchRow; team:
     .filter((e) => e.match_id === match.id && e.team_number === team)
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const mine = list.find((e) => e.scout_id === myScoutId);
-  const nickname = teamNickname(team);
   const top = list.reduce((max, e) => Math.max(max, scoreEntry(e).total), 0);
 
   return (
@@ -23,7 +22,7 @@ function TeamCard({ match, team, alliance, myScoutId }: { match: MatchRow; team:
         <TeamTag team={team} tone={alliance} size={48} />
         <div className="tr-team">
           <div className="tr-num">TEAM {team}</div>
-          <div className="tr-name">{nickname ?? (list.length === 0 ? 'Not scouted yet' : `${alliance} alliance`)}</div>
+          <div className="tr-name">{list.length === 0 ? 'Not scouted yet' : `${alliance} alliance`}</div>
         </div>
         {list.length > 0 && (
           <div className="tr-score">

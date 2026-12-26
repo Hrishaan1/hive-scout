@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { navigate, Link, goBack } from '../lib/router';
-import { allianceFor, entryFor, matchTitle, teamNickname } from '../lib/format';
+import { allianceFor, entryFor, matchTitle } from '../lib/format';
 import { blankDraft, POINTS, scoreEntry } from '../lib/scoring';
 import { getScoutId, readScoutName, writeScoutName } from '../lib/settings';
 import { useStore } from '../lib/store';
@@ -155,7 +155,6 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
   }
 
   const score = scoreEntry(draft);
-  const nickname = teamNickname(team);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => (d ? { ...d, [key]: value } : d));
 
   const handleSave = () => {
@@ -213,7 +212,7 @@ export default function ScoutPage({ matchId, team }: { matchId: string; team: nu
             <div className="scout-kicker">{alliance} alliance</div>
             <div className="scout-team-num">TEAM {team}</div>
             <div className="scout-team-sub">
-              {nickname ?? 'BIOBUZZ robot'}
+              BIOBUZZ robot
               {editing ? ' · editing saved scout' : ''}
             </div>
           </div>

@@ -3,16 +3,18 @@ import '../styles-sync.css';
 import { Icon } from '../components/Icon';
 import { Link, goBack, navigate } from '../lib/router';
 import { fetchEvents, isEventOnDate, localToday, syncFtcEvent, type FtcEventInfo } from '../lib/ftc';
-import { eventKey, eventNameOf, listEvents } from '../lib/events';
+import { canRemoveEvent, eventKey, eventNameOf, listEvents, readMyEventKeys, type EventInfo } from '../lib/events';
 import { relativeTime, shortTime } from '../lib/format';
-import { readScoutName } from '../lib/settings';
+import { getScoutId, readScoutName } from '../lib/settings';
 import { useStore } from '../lib/store';
 import { toast } from '../lib/toast';
 
 const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, 4);
 
 export default function SyncPage() {
-  const { events, matches, online, saveEventSync, setCurrentEventKey, currentEventKey } = useStore();
+  const { events, matches, online, saveEventSync, removeEvent, setCurrentEventKey, currentEventKey } = useStore();
+  const myId = useMemo(() => getScoutId(), []);
+  const [removeBusy, setRemoveBusy] = useState('');
   const [season, setSeason] = useState('2026');
   const [eventCode, setEventCode] = useState('');
   const [eventList, setEventList] = useState<FtcEventInfo[] | null>(null);
@@ -110,6 +112,7 @@ export default function SyncPage() {
         matches: result.matches,
         teams: result.teams,
         synced_by: readScoutName() || 'Scout',
+        owner_id: myId,
         synced_at: new Date().toISOString(),
       });
       setEventCode(result.eventCode);
@@ -126,6 +129,28 @@ export default function SyncPage() {
   const openEvent = (key: string) => {
     setCurrentEventKey(key);
     navigate('/');
+  };
+
+  const removeSyncedEvent = async (ev: EventInfo) => {
+    if (removeBusy) return;
+    const label = eventNameOf(ev);
+    const ok = window.confirm(
+      `Remove "${label}" from the shared event list? This removes the event you added. The official FTC event stays in the Find list, so you can sync it again later.`
+    );
+    if (!ok) return;
+    setError('');
+    setSuccess('');
+    setRemoveBusy(ev.key);
+    try {
+      const gone = await removeEvent(ev);
+      if (eventCode === ev.code) setEventCode('');
+      if (gone) toast('Event removed', 'ok');
+      else toast('Your data was removed. Other scouts still have data for this event.', 'info');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove the event. Try again.');
+    } finally {
+      setRemoveBusy('');
+    }
   };
 
   const hasList = eventList !== null && eventList.length > 0;
@@ -286,6 +311,7 @@ export default function SyncPage() {
               {syncedEvents.map((ev) => {
                 const s = ev.synced!;
                 const isCurrent = ev.key === currentEventKey;
+                const removable = canRemoveEvent(ev, matches, myId, readMyEventKeys());
                 return (
                   <div key={s.id} className="sync-item">
                     <div className="sync-item-top">
@@ -306,9 +332,22 @@ export default function SyncPage() {
                       ))}
                       {s.matches.length > 4 && <span className="sync-chip sync-chip-more">+{s.matches.length - 4} more</span>}
                     </div>
-                    <button type="button" className={`btn btn-small btn-block ${isCurrent ? 'btn-ghost' : 'btn-primary'}`} onClick={() => openEvent(ev.key)}>
-                      <Icon name="target" size={17} /> {isCurrent ? 'Open the event board' : `Use ${eventNameOf(ev)}`}
-                    </button>
+                    <div className="sync-actions">
+                      <button type="button" className={`btn btn-small sync-use ${isCurrent ? 'btn-ghost' : 'btn-primary'}`} onClick={() => openEvent(ev.key)}>
+                        <Icon name="target" size={17} /> {isCurrent ? 'Open the event board' : `Use ${eventNameOf(ev)}`}
+                      </button>
+                      {removable && (
+                        <button
+                          type="button"
+                          className="btn btn-small btn-ghost btn-danger sync-remove"
+                          onClick={() => void removeSyncedEvent(ev)}
+                          disabled={removeBusy === ev.key}
+                          aria-label={`Remove ${eventNameOf(ev)}`}
+                        >
+                          <Icon name="trash" size={16} /> {removeBusy === ev.key ? 'Removing…' : 'Remove'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}

@@ -3,7 +3,7 @@
   "private": true,
   "version": "3.0.0",
   "type": "module",
-  "description": "FirstPick — mobile-first PWA for live BIOBUZZ match scouting by FTC team 28874 ThermoDynamics.",
+  "description": "FirstPick — mobile-first PWA for live BIOBUZZ match scouting at FTC events.",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "node scripts/gen-icons.mjs && tsc -b && vite build",

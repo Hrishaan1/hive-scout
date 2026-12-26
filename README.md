@@ -1,6 +1,6 @@
 # FirstPick
 
-Mobile-first PWA for live **BIOBUZZ presented by RTX** (FTC 2026–27) match scouting, built for FTC team **28874 ThermoDynamics**. Shared scouting for the whole event, in the spirit of ftcscout.org.
+Mobile-first PWA for live **BIOBUZZ presented by RTX** (FTC 2026–27) match scouting at FTC events, for any team. Shared scouting for the whole event, in the spirit of ftcscout.org. Example squad: **Sample Squad**, team **1234**.
 
 - **Live app:** https://hive-scout.vercel.app
 - **Stack:** Vite + React + TypeScript, hand-written service worker + web manifest, Supabase (Postgres + REST) as the shared database.
@@ -13,7 +13,7 @@ Mobile-first PWA for live **BIOBUZZ presented by RTX** (FTC 2026–27) match sco
 | Shared event board | Every match, scout entry and synced schedule belongs to one event (FTC event code, or an event name typed by hand). Every phone reads and writes the same pool: one rankings table per event, one match browser per event, built from all scouts sent by anyone. |
 | Squads (optional) | Create a squad (name + optional FTC team number) to get a 6-character code and a QR code (`/join/CODE`). Another scout joins by typing the code or scanning the QR. Each entry keeps the scout name and squad label, so the scorecard shows who scouted what. Joining a squad never hides another squad's data. |
 | Browsing first | Opening the app lands on the event board with no gate. No squad? You can still view rankings and matches, and scout. The welcome page (`/welcome`) has a one-tap "Browse the event board first" button, then create/join a squad whenever you want. |
-| FTC event sync | Find or type an FTC event (season + event code) in Sync event: FirstPick pulls the official match schedule and team list through the server-side proxy, stores it once in Supabase for every user of that event, and caches it on the phone. Existing synced events from anyone are listed on the Sync page. Manual match entry stays as the fallback. |
+| FTC event sync | Find or type an FTC event (season + event code) in Sync event: FirstPick pulls the official match schedule and team list through the server-side proxy, stores it once in Supabase for every user of that event, and caches it on the phone. The Today chip lists only events running today (phone's local date); the search box filters by event name, city or code. Existing synced events from anyone are listed on the Sync page. Manual match entry stays as the fallback. |
 | Scouting | Claim one of the four robots, then score with big one-thumb buttons: LEAVE, PARK, POLLEN, NECTAR, HIVE TIPS (AUTO and TELEOP), FLOWERS, PENALTIES and notes. Each device keeps its own entry per robot per match, so many scouts can rate the same robot. |
 | Matches | Whole-event match browser. Open a match to see each robot's entries from every scout, with empty slots ready for more scouts. |
 | Rankings | Whole-event robots sorted by average points, consistency or scout count, with best score and average hive tips. |

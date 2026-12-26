@@ -1,7 +1,7 @@
 {
   "name": "FirstPick — BIOBUZZ Scouting",
   "short_name": "FirstPick",
-  "description": "Live BIOBUZZ match scouting for FTC team 28874 ThermoDynamics. Sync with your scout team by code.",
+  "description": "Live BIOBUZZ match scouting at FTC events. Sync with your scout squad by code.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

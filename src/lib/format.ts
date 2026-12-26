@@ -1,11 +1,5 @@
 import type { EntryRow, MatchRow } from './db';
 
-export const HOME_TEAM = 28874;
-
-export function teamNickname(team: number): string | null {
-  return team === HOME_TEAM ? 'ThermoDynamics' : null;
-}
-
 export function matchTitle(m: MatchRow): string {
   const n = m.match_number.trim();
   if (/^\d+$/.test(n)) return `Match ${n}`;

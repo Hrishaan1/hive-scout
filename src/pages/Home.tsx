@@ -3,7 +3,7 @@ import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { Link, navigate } from '../lib/router';
 import { entryFor, matchTitle, parseTeam, shortDate } from '../lib/format';
-import { entryEventKey, eventKey, eventNameOf, listEvents, matchEventKey } from '../lib/events';
+import { canRemoveEvent, entryEventKey, eventKey, eventNameOf, listEvents, matchEventKey, readMyEventKeys, rememberMyEvent } from '../lib/events';
 import { getScoutId, readScoutName, writeScoutName } from '../lib/settings';
 import { useStore } from '../lib/store';
 import type { MatchRow } from '../lib/db';
@@ -12,8 +12,9 @@ import { toast } from '../lib/toast';
 const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, 5);
 
 export default function HomePage() {
-  const { squad, matches, entries, pending, events, saveMatch, currentEventKey, setCurrentEventKey } = useStore();
+  const { squad, matches, entries, pending, events, saveMatch, removeEvent, currentEventKey, setCurrentEventKey } = useStore();
   const scoutId = useMemo(() => getScoutId(), []);
+  const [removeBusy, setRemoveBusy] = useState(false);
   const [name, setName] = useState(() => readScoutName());
   const [eventName, setEventName] = useState('');
   const [matchNumber, setMatchNumber] = useState('');
@@ -109,6 +110,7 @@ export default function HomePage() {
   }, [matches, formEventKey, matchNumber, allFilled, hasDuplicates, numbers]);
 
   const existingEntry = existingMatch && selected ? entryFor(entries, existingMatch.id, selected, scoutId) : undefined;
+  const removableEvent = activeEvent !== null && canRemoveEvent(activeEvent, matches, scoutId, readMyEventKeys());
   const recentMatches = eventMatches.slice(0, 3);
   const eventNamesForList = useMemo(() => [...new Set(eventList.map((e) => e.name))].slice(0, 20), [eventList]);
 
@@ -127,6 +129,7 @@ export default function HomePage() {
     if (existingMatch) {
       matchId = existingMatch.id;
     } else {
+      const isNewEvent = !eventList.some((e) => e.key === formEventKey);
       const row: MatchRow = {
         id: crypto.randomUUID(),
         event_code: codeForMatch,
@@ -137,14 +140,35 @@ export default function HomePage() {
         blue_1: numbers[2] as number,
         blue_2: numbers[3] as number,
         created_by: cleanName,
+        created_by_id: scoutId,
         created_at: new Date().toISOString(),
       };
       saveMatch(row);
+      if (isNewEvent) rememberMyEvent(formEventKey);
       matchId = row.id;
       toast(navigator.onLine ? 'Match created' : 'Match saved on this phone — will sync when online', navigator.onLine ? 'ok' : 'warn');
     }
     if (formEventKey !== currentEventKey) setCurrentEventKey(formEventKey);
     navigate(`/scout/${matchId}/${selected}`);
+  };
+
+  const removeActiveEvent = async () => {
+    if (!activeEvent || removeBusy) return;
+    const label = eventNameOf(activeEvent);
+    const ok = window.confirm(
+      `Remove "${label}"? This removes the event and the matches you added for it from the shared event board. Other scouts' data stays.`
+    );
+    if (!ok) return;
+    setRemoveBusy(true);
+    try {
+      const gone = await removeEvent(activeEvent);
+      if (gone) toast('Event removed', 'ok');
+      else toast('Your data was removed. Other scouts still have data for this event.', 'info');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not remove the event. Try again.', 'warn');
+    } finally {
+      setRemoveBusy(false);
+    }
   };
 
   return (
@@ -228,6 +252,18 @@ export default function HomePage() {
                 ))}
               </select>
             </label>
+            {removableEvent && (
+              <button
+                type="button"
+                className="btn btn-small btn-ghost btn-danger"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => void removeActiveEvent()}
+                disabled={removeBusy}
+                aria-label={`Remove ${eventNameOf(activeEvent)}`}
+              >
+                <Icon name="trash" size={16} /> {removeBusy ? 'Removing…' : 'Remove event'}
+              </button>
+            )}
             {scheduleEvent && scheduleEvent.matches.length > 0 ? (
               <>
                 <label className="field">

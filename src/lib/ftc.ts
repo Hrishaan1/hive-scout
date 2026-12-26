@@ -77,7 +77,15 @@ async function ftcGet<T>(path: string, eventCode = ''): Promise<T> {
 
 interface ApiEventsResponse {
   eventCount?: number;
-  events?: { eventCode: string; name: string; city?: string; stateprov?: string; country?: string; dateStart?: string }[];
+  events?: {
+    eventCode: string;
+    name: string;
+    city?: string;
+    stateprov?: string;
+    country?: string;
+    dateStart?: string;
+    dateEnd?: string;
+  }[];
 }
 
 interface ApiMatchesResponse {
@@ -102,20 +110,58 @@ export interface FtcEventInfo {
   code: string;
   name: string;
   place: string;
+  /** Local calendar date of the first day, as YYYY-MM-DD. */
+  start: string;
+  /** Local calendar date of the last day, as YYYY-MM-DD. */
+  end: string;
+  /** Short label for the date range, e.g. "Jan 10–11, 2026". */
   dates: string;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function dateRangeLabel(start: string, end: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return '';
+  const [sy, sm, sd] = start.split('-').map(Number);
+  const sLabel = `${MONTHS[sm - 1] ?? ''} ${sd}`.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(end) || end === start) return `${sLabel}, ${sy}`;
+  const [ey, em, ed] = end.split('-').map(Number);
+  if (sy === ey) {
+    if (sm === em) return `${MONTHS[sm - 1]} ${sd}–${ed}, ${sy}`;
+    return `${sLabel}–${MONTHS[em - 1]} ${ed}, ${sy}`;
+  }
+  return `${sLabel}, ${sy} – ${MONTHS[em - 1]} ${ed}, ${ey}`;
+}
+
+/** YYYY-MM-DD for the phone's local date. */
+export function localToday(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** True when the event's date range includes the given local date. */
+export function isEventOnDate(ev: Pick<FtcEventInfo, 'start' | 'end'>, day: string): boolean {
+  if (!ev.start) return false;
+  const end = ev.end || ev.start;
+  return ev.start <= day && day <= end;
 }
 
 export async function fetchEvents(season: number): Promise<FtcEventInfo[]> {
   const data = await ftcGet<ApiEventsResponse>(`/${season}/events`);
   const events = data.events ?? [];
   return events
-    .map((e) => ({
-      code: e.eventCode,
-      name: e.name ?? e.eventCode,
-      place: [e.city, e.stateprov, e.country].filter(Boolean).join(', '),
-      dates: e.dateStart ? String(e.dateStart).slice(0, 10) : '',
-    }))
-    .sort((a, b) => a.dates.localeCompare(b.dates) || a.code.localeCompare(b.code));
+    .map((e) => {
+      const start = e.dateStart ? String(e.dateStart).slice(0, 10) : '';
+      const end = e.dateEnd ? String(e.dateEnd).slice(0, 10) : start;
+      return {
+        code: e.eventCode,
+        name: e.name ?? e.eventCode,
+        place: [e.city, e.stateprov, e.country].filter(Boolean).join(', '),
+        start,
+        end,
+        dates: dateRangeLabel(start, end),
+      };
+    })
+    .sort((a, b) => a.start.localeCompare(b.start) || a.code.localeCompare(b.code));
 }
 
 function labelFor(m: { matchNumber: number; tournamentLevel?: string }): string {

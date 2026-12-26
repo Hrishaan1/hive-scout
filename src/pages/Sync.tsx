@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import '../styles-sync.css';
 import { Icon } from '../components/Icon';
 import { Link, goBack, navigate } from '../lib/router';
-import { fetchEvents, syncFtcEvent, type FtcEventInfo } from '../lib/ftc';
+import { fetchEvents, isEventOnDate, localToday, syncFtcEvent, type FtcEventInfo } from '../lib/ftc';
 import { eventKey, eventNameOf, listEvents } from '../lib/events';
 import { relativeTime, shortTime } from '../lib/format';
 import { readScoutName } from '../lib/settings';
@@ -15,6 +16,8 @@ export default function SyncPage() {
   const [season, setSeason] = useState('2026');
   const [eventCode, setEventCode] = useState('');
   const [eventList, setEventList] = useState<FtcEventInfo[] | null>(null);
+  const [todayOnly, setTodayOnly] = useState(false);
+  const [query, setQuery] = useState('');
   const [listBusy, setListBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [error, setError] = useState('');
@@ -25,16 +28,30 @@ export default function SyncPage() {
 
   const syncedEvents = useMemo(() => listEvents(events, matches).filter((e) => e.synced), [events, matches]);
 
-  const loadEvents = async () => {
+  const today = useMemo(() => localToday(), []);
+  const todayEvents = useMemo(() => (eventList ?? []).filter((ev) => isEventOnDate(ev, today)), [eventList, today]);
+
+  const shownEvents = useMemo(() => {
+    const base = todayOnly ? todayEvents : eventList ?? [];
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return base;
+    return base.filter((ev) => {
+      const hay = `${ev.code} ${ev.name} ${ev.place}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [eventList, todayOnly, todayEvents, query]);
+
+  /** Loads the season's event list. Returns true when the list loaded. */
+  const loadEvents = async (): Promise<boolean> => {
     setError('');
     setSuccess('');
     if (!seasonOk) {
       setError('Enter a valid season year, for example 2026.');
-      return;
+      return false;
     }
     if (!online) {
       setError('You are offline. Connect to the internet to load events from the FTC API. Synced events still work offline.');
-      return;
+      return false;
     }
     setListBusy(true);
     try {
@@ -42,11 +59,27 @@ export default function SyncPage() {
       setEventList(list);
       if (list.length === 0) setError(`The FTC API returned no events for the ${seasonNum} season yet.`);
       else toast(`${list.length} events loaded for ${seasonNum}`, 'info');
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load events from the FTC API.');
+      return false;
     } finally {
       setListBusy(false);
     }
+  };
+
+  const toggleToday = async () => {
+    setError('');
+    setSuccess('');
+    if (todayOnly) {
+      setTodayOnly(false);
+      return;
+    }
+    if (!eventList) {
+      const ok = await loadEvents();
+      if (!ok) return;
+    }
+    setTodayOnly(true);
   };
 
   const runSync = async (e?: FormEvent) => {
@@ -95,6 +128,9 @@ export default function SyncPage() {
     navigate('/');
   };
 
+  const hasList = eventList !== null && eventList.length > 0;
+  const noToday = todayOnly && todayEvents.length === 0;
+
   return (
     <div className="page">
       <button type="button" className="back-btn" onClick={() => goBack('/')}>
@@ -109,6 +145,134 @@ export default function SyncPage() {
         </p>
       </header>
 
+      <form className="panel" onSubmit={(e) => void runSync(e)} noValidate>
+        <div className="panel-head">
+          <span className="panel-tag">FIND OR TYPE AN EVENT</span>
+          <span className="panel-tag panel-tag-right">BIOBUZZ = 2026</span>
+        </div>
+        <div className="panel-body">
+          <div className="sync-tools">
+            <button
+              type="button"
+              className={`btn btn-small sync-today ${todayOnly ? 'is-on' : ''}`}
+              onClick={() => void toggleToday()}
+              disabled={listBusy}
+              aria-pressed={todayOnly}
+            >
+              <Icon name="calendar" size={17} /> Today
+            </button>
+            <button type="button" className="btn btn-small btn-ghost sync-find" onClick={() => void loadEvents()} disabled={listBusy}>
+              <Icon name="list" size={17} /> {listBusy ? 'Loading events…' : `Find ${seasonOk ? seasonNum : ''} events`}
+            </button>
+          </div>
+
+          <div className="field-grid">
+            <label className="field">
+              <span className="field-label">Season</span>
+              <input type="text" inputMode="numeric" pattern="[0-9]*" value={season} onChange={(e) => setSeason(digitsOnly(e.target.value))} placeholder="2026" autoComplete="off" maxLength={4} />
+            </label>
+            <label className="field">
+              <span className="field-label">Event code</span>
+              <input
+                type="text"
+                className="code-input code-input-sm"
+                value={eventCode}
+                onChange={(e) => setEventCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))}
+                placeholder="USMOKC"
+                autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={16}
+              />
+            </label>
+          </div>
+
+          {hasList && (
+            <div className="event-browser">
+              <label className="field">
+                <span className="field-label">Search events ({shownEvents.length} of {eventList!.length})</span>
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Event name, city or code"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+              </label>
+
+              {noToday ? (
+                <>
+                  <p className="msg msg-info">No {seasonNum} events today.</p>
+                  <button type="button" className="btn btn-ghost btn-block" onClick={() => setTodayOnly(false)}>
+                    <Icon name="list" size={18} /> Show all {seasonNum} events ({eventList!.length})
+                  </button>
+                </>
+              ) : shownEvents.length === 0 ? (
+                <>
+                  <p className="msg msg-info">
+                    {todayOnly ? `No ${seasonNum} events today match "${query.trim()}".` : `No ${seasonNum} events match "${query.trim()}".`}
+                  </p>
+                  {todayOnly && (
+                    <button type="button" className="btn btn-ghost btn-block" onClick={() => setTodayOnly(false)}>
+                      <Icon name="list" size={18} /> Show all {seasonNum} events ({eventList!.length})
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {todayOnly && <p className="field-hint field-hint-left">Events running today ({todayEvents.length}).</p>}
+                  <div className="event-rows" role="group" aria-label="Event list">
+                    {shownEvents.map((ev) => {
+                      const picked = eventCode === ev.code;
+                      return (
+                        <button
+                          key={ev.code}
+                          type="button"
+                          className={`event-row ${picked ? 'is-picked' : ''}`}
+                          onClick={() => setEventCode(ev.code)}
+                          aria-pressed={picked}
+                        >
+                          <span className="event-row-code">{ev.code}</span>
+                          <span className="event-row-main">
+                            <strong>{ev.name}</strong>
+                            <small>{[ev.dates, ev.place].filter(Boolean).join(' · ') || 'Dates not listed'}</small>
+                          </span>
+                          {picked && <Icon name="check" size={18} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {error && (
+            <p className="msg msg-error" role="alert">
+              <Icon name="warning" size={17} /> <span>{error}</span>
+            </p>
+          )}
+          {success && (
+            <p className="msg msg-ok" role="status">
+              <Icon name="check" size={17} /> {success}
+            </p>
+          )}
+
+          <button type="submit" className="btn btn-primary btn-block" disabled={syncBusy}>
+            <Icon name="calendar" size={18} /> {syncBusy ? 'Syncing event…' : 'Sync event schedule'}
+          </button>
+          {success && (
+            <Link to="/" className="btn btn-ghost btn-block">
+              <Icon name="target" size={18} /> Open the event board
+            </Link>
+          )}
+          <p className="field-hint">Event data comes from the official FTC Events API. Everyone uses one shared key on the server, so you do not need an FTC API login. Manual match entry stays available on the Scout tab.</p>
+        </div>
+      </form>
+
       <section className="panel">
         <div className="panel-head">
           <span className="panel-tag">SYNCED EVENTS · EVERYONE</span>
@@ -116,7 +280,7 @@ export default function SyncPage() {
         </div>
         <div className="panel-body">
           {syncedEvents.length === 0 ? (
-            <p className="msg msg-info">No event synced yet. Find one below and sync it. Every scout at the event then gets the schedule.</p>
+            <p className="msg msg-info">No event synced yet. Find one above and sync it. Every scout at the event then gets the schedule.</p>
           ) : (
             <div className="sync-list">
               {syncedEvents.map((ev) => {
@@ -152,76 +316,6 @@ export default function SyncPage() {
           )}
         </div>
       </section>
-
-      <form className="panel" onSubmit={(e) => void runSync(e)} noValidate>
-        <div className="panel-head">
-          <span className="panel-tag">FIND OR TYPE AN EVENT</span>
-          <span className="panel-tag panel-tag-right">BIOBUZZ = 2026</span>
-        </div>
-        <div className="panel-body">
-          <div className="field-grid">
-            <label className="field">
-              <span className="field-label">Season</span>
-              <input type="text" inputMode="numeric" pattern="[0-9]*" value={season} onChange={(e) => setSeason(digitsOnly(e.target.value))} placeholder="2026" autoComplete="off" maxLength={4} />
-            </label>
-            <label className="field">
-              <span className="field-label">Event code</span>
-              <input
-                type="text"
-                className="code-input code-input-sm"
-                value={eventCode}
-                onChange={(e) => setEventCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))}
-                placeholder="USMOKC"
-                autoComplete="off"
-                autoCapitalize="characters"
-                autoCorrect="off"
-                spellCheck={false}
-                maxLength={16}
-              />
-            </label>
-          </div>
-
-          <button type="button" className="btn btn-ghost btn-block" onClick={() => void loadEvents()} disabled={listBusy}>
-            <Icon name="list" size={18} /> {listBusy ? 'Loading events…' : `Find ${seasonOk ? seasonNum : ''} events`}
-          </button>
-
-          {eventList && eventList.length > 0 && (
-            <label className="field">
-              <span className="field-label">Pick an event ({eventList.length} found)</span>
-              <select value={eventCode} onChange={(e) => setEventCode(e.target.value)}>
-                <option value="">Choose an event…</option>
-                {eventList.map((ev) => (
-                  <option key={ev.code} value={ev.code}>
-                    {ev.code} · {ev.name}
-                    {ev.place ? ` · ${ev.place}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          {error && (
-            <p className="msg msg-error" role="alert">
-              <Icon name="warning" size={17} /> <span>{error}</span>
-            </p>
-          )}
-          {success && (
-            <p className="msg msg-ok" role="status">
-              <Icon name="check" size={17} /> {success}
-            </p>
-          )}
-
-          <button type="submit" className="btn btn-primary btn-block" disabled={syncBusy}>
-            <Icon name="calendar" size={18} /> {syncBusy ? 'Syncing event…' : 'Sync event schedule'}
-          </button>
-          {success && (
-            <Link to="/" className="btn btn-ghost btn-block">
-              <Icon name="target" size={18} /> Open the event board
-            </Link>
-          )}
-          <p className="field-hint">Event data comes from the official FTC Events API. Everyone uses one shared key on the server, so you do not need an FTC API login. Manual match entry stays available on the Scout tab.</p>
-        </div>
-      </form>
     </div>
   );
 }

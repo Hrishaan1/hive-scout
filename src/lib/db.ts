@@ -22,6 +22,8 @@ export interface MatchRow {
   blue_1: number;
   blue_2: number;
   created_by: string;
+  /** Device id of the scout who added the match. Empty on older rows. */
+  created_by_id?: string;
   created_at: string;
 }
 
@@ -80,6 +82,8 @@ export interface EventSyncRow {
   matches: ScheduleMatch[];
   teams: ScheduleTeam[];
   synced_by: string;
+  /** Device id of the scout who synced the event. Empty on older rows. */
+  owner_id?: string;
   synced_at: string;
 }
 
@@ -177,4 +181,21 @@ export async function upsertEventSync(row: Omit<EventSyncRow, 'id'>): Promise<Ev
     body: JSON.stringify(row),
   });
   return rows[0];
+}
+
+/** Removes one synced event row from the shared pool. */
+export async function deleteEventSync(id: string): Promise<void> {
+  await rest(`hs_event_syncs?id=eq.${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Prefer: 'return=minimal' },
+  });
+}
+
+/** Removes matches (and their entries, by cascade) from the shared pool. */
+export async function deleteMatchesById(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await rest(`hs_matches?id=in.(${ids.map((id) => encodeURIComponent(id)).join(',')})`, {
+    method: 'DELETE',
+    headers: { Prefer: 'return=minimal' },
+  });
 }

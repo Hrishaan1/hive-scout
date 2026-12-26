@@ -12,6 +12,59 @@ export interface EventInfo {
   matchCount: number;
 }
 
+const MY_EVENTS_KEY = 'firstpick_my_events_v1';
+
+/** Event keys that this phone added (synced or typed by hand). */
+export function readMyEventKeys(): string[] {
+  try {
+    const raw = localStorage.getItem(MY_EVENTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeMyEventKeys(keys: string[]) {
+  try {
+    localStorage.setItem(MY_EVENTS_KEY, JSON.stringify(keys));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function rememberMyEvent(key: string) {
+  if (!key) return;
+  const keys = readMyEventKeys();
+  if (keys.includes(key)) return;
+  writeMyEventKeys([...keys, key]);
+}
+
+export function forgetMyEvent(key: string) {
+  const keys = readMyEventKeys();
+  if (!keys.includes(key)) return;
+  writeMyEventKeys(keys.filter((k) => k !== key));
+}
+
+/**
+ * True when this phone can remove the event. Only events this phone added are
+ * removable: synced rows it owns (or older rows with no owner yet), and typed
+ * events it created or where every match came from this phone.
+ */
+export function canRemoveEvent(ev: EventInfo, matches: MatchRow[], myId: string, myKeys: string[]): boolean {
+  const mine = myKeys.includes(ev.key);
+  const validId = Boolean(myId) && myId !== 's-anon';
+  if (ev.synced) {
+    const owner = ev.synced.owner_id ?? '';
+    return mine || owner === '' || (validId && owner === myId);
+  }
+  if (mine) return true;
+  if (!validId) return false;
+  const eventMatches = matches.filter((m) => matchEventKey(m) === ev.key);
+  return eventMatches.length > 0 && eventMatches.every((m) => (m.created_by_id ?? '') === myId);
+}
+
 export function eventKey(code: string, name: string): string {
   const c = code.trim().toUpperCase();
   if (c) return `code:${c}`;

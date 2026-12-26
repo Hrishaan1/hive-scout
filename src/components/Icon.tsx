@@ -27,6 +27,7 @@ export type IconName =
   | 'share'
   | 'qr'
   | 'warning'
+  | 'trash'
   | 'switch';
 
 const PATHS: Record<IconName, React.ReactNode> = {
@@ -112,6 +113,12 @@ const PATHS: Record<IconName, React.ReactNode> = {
     <>
       <path d="M12 3.5l9.5 16.5h-19z" />
       <path d="M12 10v4.5M12 17.2v.01" strokeWidth="2.6" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4 7h16M9 7V4.5h6V7M6.5 7l.9 12.5h9.2L17.5 7" />
+      <path d="M10 10.5v6M14 10.5v6" />
     </>
   ),
   switch: <path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4" />,

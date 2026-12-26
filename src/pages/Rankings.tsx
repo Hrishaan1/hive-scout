@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { TeamTag, BlockTag } from '../components/TeamTag';
 import { Icon } from '../components/Icon';
 import { Link } from '../lib/router';
-import { fmtPts, teamNickname } from '../lib/format';
+import { fmtPts } from '../lib/format';
 import { entryEventKey, eventNameOf, listEvents, matchEventKey } from '../lib/events';
 import { computeRankings, sortRankings, type SortMode } from '../lib/scoring';
 import { useStore } from '../lib/store';
@@ -116,19 +116,14 @@ export default function RankingsPage() {
             <span>AVG</span>
           </div>
           {stats.map((s, i) => {
-            const nickname = teamNickname(s.team_number);
-            const isHome = s.team_number === 28874;
             return (
-              <article key={s.team_number} className={`rank-card ${isHome ? 'is-home' : ''}`}>
+              <article key={s.team_number} className="rank-card">
                 <div className="rank-main">
                   <span className={`rank-num ${i < 3 ? `rank-top rank-${i + 1}` : ''}`}>{i + 1}</span>
-                  <TeamTag team={s.team_number} tone={isHome ? 'amber' : 'ink'} size={48} />
+                  <TeamTag team={s.team_number} tone="ink" size={48} />
                   <div className="rank-team">
-                    <div className="rank-team-num">
-                      TEAM {s.team_number}
-                      {isHome && <BlockTag tone="amber" size="sm">OUR TEAM</BlockTag>}
-                    </div>
-                    <div className="rank-team-sub">{nickname ?? `${s.avgHiveTips.toFixed(1)} hive tips / match`}</div>
+                    <div className="rank-team-num">TEAM {s.team_number}</div>
+                    <div className="rank-team-sub">{`${s.avgHiveTips.toFixed(1)} hive tips / match`}</div>
                   </div>
                   <div className="rank-avg">
                     <span className="rank-avg-num">{s.avg.toFixed(1)}</span>

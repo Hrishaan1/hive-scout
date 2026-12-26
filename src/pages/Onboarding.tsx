@@ -18,7 +18,7 @@ export function CreateSquadForm() {
     e.preventDefault();
     if (busy) return;
     const cleanName = name.trim();
-    if (!cleanName) return setError('Give your squad a name, for example "ThermoDynamics Scouts".');
+    if (!cleanName) return setError('Give your squad a name, for example "Sample Squad".');
     setError('');
     setBusy(true);
     try {
@@ -41,7 +41,7 @@ export function CreateSquadForm() {
       <div className="panel-body">
         <label className="field">
           <span className="field-label">Squad name</span>
-          <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. ThermoDynamics Scouts" autoComplete="off" maxLength={40} required />
+          <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sample Squad" autoComplete="off" maxLength={40} required />
         </label>
         <label className="field">
           <span className="field-label">FTC team number (optional)</span>
@@ -51,7 +51,7 @@ export function CreateSquadForm() {
             pattern="[0-9]*"
             value={ftcNumber}
             onChange={(e) => setFtcNumber(digitsOnly(e.target.value))}
-            placeholder="28874"
+            placeholder="1234"
             autoComplete="off"
             maxLength={5}
           />

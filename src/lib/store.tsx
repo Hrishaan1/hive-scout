@@ -10,6 +10,8 @@ import {
 } from 'react';
 import {
   createSquad,
+  deleteEventSync,
+  deleteMatchesById,
   fetchAll,
   joinSquadByCode,
   upsertEntry,
@@ -20,6 +22,17 @@ import {
   type MatchRow,
   type SquadRow,
 } from './db';
+import {
+  canRemoveEvent,
+  eventKey,
+  forgetMyEvent,
+  listEvents,
+  matchEventKey,
+  readMyEventKeys,
+  rememberMyEvent,
+  type EventInfo,
+} from './events';
+import { getScoutId } from './settings';
 import { toast } from './toast';
 
 const SQUAD_KEY = 'firstpick_squad_v1';
@@ -168,6 +181,8 @@ interface StoreValue {
   saveMatch: (m: MatchRow) => void;
   saveEntry: (e: EntryRow) => void;
   saveEventSync: (row: Omit<EventSyncRow, 'id'>) => Promise<EventSyncRow>;
+  /** Removes an event this phone added from local state and the shared pool. Returns true when the event is fully gone. */
+  removeEvent: (ev: EventInfo) => Promise<boolean>;
   createNewSquad: (name: string, ftcNumber: string) => Promise<SquadRow>;
   joinExistingSquad: (code: string) => Promise<SquadRow | null>;
   leaveSquad: () => void;
@@ -314,6 +329,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const saveEventSync = useCallback(
     async (row: Omit<EventSyncRow, 'id'>): Promise<EventSyncRow> => {
       const saved = await upsertEventSync(row);
+      rememberMyEvent(eventKey(saved.event_code, saved.event_name));
       // Refresh so the new schedule is in the shared view and cached on this phone.
       await refresh();
       return saved;
@@ -325,6 +341,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     storeCurrentEvent(key);
     setCurrentEventKeyState(key);
   }, []);
+
+  const removeEvent = useCallback(
+    async (ev: EventInfo): Promise<boolean> => {
+      const myId = getScoutId();
+      const myKeys = readMyEventKeys();
+      if (!canRemoveEvent(ev, serverRef.current.matches, myId, myKeys)) {
+        throw new Error('You can only remove an event that this phone added.');
+      }
+      const ob = readOutbox();
+      const pendingMatches = Object.values(ob.matches).filter((op) => matchEventKey(op.payload) === ev.key);
+      const pendingMatchIds = new Set(pendingMatches.map((op) => op.payload.id));
+      const ownServerMatches = serverRef.current.matches.filter(
+        (m) => matchEventKey(m) === ev.key && Boolean(myId) && myId !== 's-anon' && (m.created_by_id ?? '') === myId
+      );
+      const serverMatchIds = ownServerMatches.map((m) => m.id);
+      const deletedMatchIds = new Set<string>([...serverMatchIds, ...pendingMatchIds]);
+
+      // Delete from the shared pool first. Only rows this phone added are removed.
+      if (ev.synced) await deleteEventSync(ev.synced.id);
+      if (serverMatchIds.length > 0) await deleteMatchesById(serverMatchIds);
+
+      // Drop pending offline rows for this event so they do not upload it again.
+      for (const op of pendingMatches) delete ob.matches[op.payload.id];
+      for (const [k, op] of Object.entries(ob.entries)) {
+        if (deletedMatchIds.has(op.payload.match_id)) delete ob.entries[k];
+      }
+      writeOutbox(ob);
+
+      forgetMyEvent(ev.key);
+      const next: ServerData = {
+        matches: serverRef.current.matches.filter((m) => !deletedMatchIds.has(m.id)),
+        entries: serverRef.current.entries.filter((e) => !deletedMatchIds.has(e.match_id)),
+        events: serverRef.current.events.filter((s) => !(ev.synced && s.id === ev.synced.id)),
+      };
+      publish(next);
+      const remaining = listEvents(next.events, next.matches);
+      if (currentEventKey === ev.key) setCurrentEventKey(remaining[0]?.key ?? '');
+      // Best effort: pick up anything other scouts changed meanwhile.
+      await refresh();
+      return !remaining.some((e) => e.key === ev.key);
+    },
+    [currentEventKey, publish, refresh, setCurrentEventKey]
+  );
 
   const activateSquad = useCallback((s: SquadRow) => {
     storeSquad(s);
@@ -398,6 +457,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveMatch,
       saveEntry,
       saveEventSync,
+      removeEvent,
       createNewSquad,
       joinExistingSquad,
       leaveSquad,
@@ -417,6 +477,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveMatch,
       saveEntry,
       saveEventSync,
+      removeEvent,
       createNewSquad,
       joinExistingSquad,
       leaveSquad,

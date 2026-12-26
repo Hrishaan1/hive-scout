@@ -484,7 +484,7 @@ export default function HomePage() {
 
       <footer className="page-foot">
         <span>
-          FirstPick · Built for FTC team 28874 <strong>ThermoDynamics</strong> · BIOBUZZ presented by RTX
+          FirstPick · BIOBUZZ presented by RTX
         </span>
         <span className="foot-time">Live data from the shared event board</span>
       </footer>

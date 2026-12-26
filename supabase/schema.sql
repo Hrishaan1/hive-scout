@@ -106,6 +106,7 @@ create table public.hs_matches (
   blue_1 int not null,
   blue_2 int not null,
   created_by text not null default '',
+  created_by_id text not null default '',
   created_at timestamptz not null default now()
 );
 
@@ -188,9 +189,13 @@ create table public.hs_event_syncs (
   matches jsonb not null default '[]'::jsonb,
   teams jsonb not null default '[]'::jsonb,
   synced_by text not null default '',
+  owner_id text not null default '',
   synced_at timestamptz not null default now(),
   unique (season, event_code)
 );
+-- Additive migration for databases created before owner tracking:
+-- alter table public.hs_event_syncs add column if not exists owner_id text not null default '';
+-- alter table public.hs_matches add column if not exists created_by_id text not null default '';
 
 alter table public.hs_event_syncs enable row level security;
 grant select, insert, update, delete on public.hs_event_syncs to anon, authenticated;

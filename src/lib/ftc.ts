@@ -78,7 +78,9 @@ async function ftcGet<T>(path: string, eventCode = ''): Promise<T> {
 interface ApiEventsResponse {
   eventCount?: number;
   events?: {
-    eventCode: string;
+    /** FTC API v2.0 returns `code`; keep `eventCode` as a fallback for older replies. */
+    code?: string;
+    eventCode?: string;
     name: string;
     city?: string;
     stateprov?: string;
@@ -152,9 +154,10 @@ export async function fetchEvents(season: number): Promise<FtcEventInfo[]> {
     .map((e) => {
       const start = e.dateStart ? String(e.dateStart).slice(0, 10) : '';
       const end = e.dateEnd ? String(e.dateEnd).slice(0, 10) : start;
+      const code = String(e.code ?? e.eventCode ?? '').toUpperCase();
       return {
-        code: e.eventCode,
-        name: e.name ?? e.eventCode,
+        code,
+        name: e.name ?? code,
         place: [e.city, e.stateprov, e.country].filter(Boolean).join(', '),
         start,
         end,
@@ -187,10 +190,11 @@ export async function syncFtcEvent(season: number, eventCodeRaw: string): Promis
     throw new FtcApiError('Enter an event code, for example USMOKC or a code from the event list.', 400);
   }
   const eventsRes = await ftcGet<ApiEventsResponse>(`/${season}/events`, eventCode);
-  const event = (eventsRes.events ?? []).find((e) => e.eventCode.toUpperCase() === eventCode) ?? eventsRes.events?.[0];
+  const event = (eventsRes.events ?? []).find((e) => String(e.code ?? e.eventCode ?? '').toUpperCase() === eventCode) ?? eventsRes.events?.[0];
   if (!event) {
     throw new FtcApiError(`No event with code ${eventCode} was found for the ${season} season.`, 404);
   }
+  const eventCodeFound = String(event.code ?? event.eventCode ?? eventCode).toUpperCase();
 
   const [matchesRes, teamsRes] = await Promise.all([
     ftcGet<ApiMatchesResponse>(`/${season}/matches/${encodeURIComponent(eventCode)}`),
@@ -215,7 +219,7 @@ export async function syncFtcEvent(season: number, eventCodeRaw: string): Promis
     .sort((a, b) => a.scheduled_start.localeCompare(b.scheduled_start) || a.label.localeCompare(b.label, undefined, { numeric: true }));
 
   if (matches.length === 0) {
-    throw new FtcApiError(`The FTC API returned no matches for ${event.eventCode.toUpperCase()}. The schedule may not be published yet.`, 404);
+    throw new FtcApiError(`The FTC API returned no matches for ${eventCodeFound}. The schedule may not be published yet.`, 404);
   }
 
   const teams: ScheduleTeam[] = (teamsRes.teams ?? [])
@@ -228,8 +232,8 @@ export async function syncFtcEvent(season: number, eventCodeRaw: string): Promis
     .sort((a, b) => a.number - b.number);
 
   return {
-    eventCode: event.eventCode.toUpperCase(),
-    eventName: event.name ?? eventCode,
+    eventCode: eventCodeFound,
+    eventName: event.name ?? eventCodeFound,
     season,
     matches,
     teams,
